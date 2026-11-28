@@ -1,3 +1,10 @@
+# [1.290.0](https://github.com/anurag3407/career-pilot/compare/v1.289.0...v1.290.0) (2026-11-28)
+
+
+### Features
+
+* **resume-import:** add AI-first resume import with local parser fallback ([f030c0d](https://github.com/anurag3407/career-pilot/commit/f030c0d005e0bda39974df00b1e3ac277e76c938))
+
 # [1.289.0](https://github.com/anurag3407/career-pilot/compare/v1.288.0...v1.289.0) (2026-11-28)
 
 
