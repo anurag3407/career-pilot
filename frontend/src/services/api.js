@@ -25,6 +25,8 @@ import {
 import { estimateSalaryClient } from '../lib/salaryEstimator'
 import { extractTextFromPdf } from '../utils/pdfExtract'
 import { uploadToImageKit } from './imagekit'
+import { structureResumeText } from './resumeImport'
+import { structuredToMarkdown } from '../utils/resumeParser'
 
 export const apiEvents = new EventTarget();
 
@@ -377,58 +379,32 @@ export const resumeApi = {
     return response.blob()
   },
 
-  // Convert raw text to resume via the gateway Worker (works without the
-  // optional Express backend). Self-hosted deployments can still fall back to
-  // the legacy Express endpoint when VITE_API_BASE is configured.
+  // Convert raw text to a structured resume. The AI import prompt lives in
+  // services/resumeImport.js and runs on the gateway Worker; the local parser
+  // is the fallback, so this works without the optional Express backend.
   async createFromText(text, jobRole) {
-    const prompt = `You are an expert resume writer. Convert the following raw text into a professional, well-structured resume in strict Markdown.
-
-Target Role: ${jobRole || 'Professional'}
-
-Rules:
-1. Extract and organize information into standard sections: SUMMARY, EXPERIENCE, EDUCATION, SKILLS, PROJECTS.
-2. If some sections are missing, leave them out or infer only what is obvious.
-3. Fix grammar and spelling.
-4. Use "##" for section headings, "###" for roles/projects, bold for titles, and "-" for bullets.
-5. Output ONLY the markdown text, with no preamble, explanation, or code fences.
-
-Raw Text:
-${String(text || '').slice(0, 20000)}`
-
-    try {
-      const { text: generated } = await gatewayGenerate({
-        prompt,
-        feature: 'text-to-resume',
-        temperature: 0.3,
-      })
-      const structuredText = String(generated || '')
-        .trim()
-        .replace(/^```(?:markdown)?\s*/i, '')
-        .replace(/```\s*$/, '')
-        .trim()
-
-      if (!structuredText) {
-        throw new Error('The AI returned an empty resume. Please try again.')
-      }
-
-      return d1Resumes.create({
-        originalText: structuredText,
-        jobRole: jobRole || null,
-        title: `Resume from Text — ${new Date().toLocaleDateString()}`,
-        source: 'text-to-resume',
-      })
-    } catch (gatewayError) {
-      const expressFallback = import.meta.env.DEV || Boolean(import.meta.env.VITE_API_BASE)
-      if (!expressFallback) throw gatewayError
-
-      const headers = await getAuthHeaders()
-      const response = await fetch(`${API_BASE}/resumes/from-text`, {
-        method: 'POST',
-        headers,
-        body: JSON.stringify({ text, jobRole }),
-      })
-      return handleResponse(response)
+    const { structured } = await structureResumeText(text, {
+      jobRole,
+      fileName: 'text-to-resume',
+    })
+    const hasContent = Boolean(
+      structured?.personal?.name ||
+      structured?.experience?.length ||
+      structured?.education?.length ||
+      structured?.projects?.length ||
+      structured?.skills?.length
+    )
+    if (!hasContent) {
+      throw new Error('We could not find enough resume details in that text. Add a name, experience, education or skills and try again.')
     }
+    const markdown = structuredToMarkdown(structured)
+    return d1Resumes.create({
+      originalText: markdown,
+      structuredData: structured,
+      jobRole: jobRole || null,
+      title: `Resume from Text — ${new Date().toLocaleDateString()}`,
+      source: 'text-to-resume',
+    })
   },
 
   // Get all versions of a resume (Cloudflare D1)

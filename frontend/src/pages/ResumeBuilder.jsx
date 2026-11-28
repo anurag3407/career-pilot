@@ -30,6 +30,7 @@ import ResumeCanvasEditor, { parseSkillLines, composeSkillLines } from '../compo
 import { calculateRealtimeAtsScore } from '../utils/realtimeAtsScorer';
 import { formatPeriod } from '../utils/resumeDateFormat';
 import { markdownToStructured, jsonResumeToStructured } from '../utils/resumeParser';
+import { structureResumeText } from '../services/resumeImport';
 import { normalizeResumeData } from '../context/ResumeContext';
 
 const STEPS = [
@@ -242,7 +243,14 @@ const [goalProgress, setGoalProgress] = useState(0)
   const canonicalResumeData = React.useMemo(() => {
     const fullPhone = phoneDigits ? `${phoneCode} ${phoneDigits}` : (personal.phone || '')
     const normSkills = typeof skills === 'string'
-      ? skills.split(/[\n,]/).map(s => s.replace(/^[-*•]\s*/, '').trim()).filter(Boolean).map(s => ({ name: s }))
+      ? parseSkillLines(skills).flatMap((row) => {
+          if (!row.value) return []
+          return row.value
+            .split(',')
+            .map((name) => name.replace(/^[-*•]\s*/, '').trim())
+            .filter(Boolean)
+            .map((name) => ({ name, category: row.label || '' }))
+        })
       : Array.isArray(skills) ? skills : []
 
     return normalizeResumeData({
@@ -547,17 +555,43 @@ const [goalProgress, setGoalProgress] = useState(0)
     if (!file) return
     setImportingFile(true)
     try {
+      const applyImport = (structured, source, error, label) => {
+        populateFromStructured(structured)
+        if (source === 'ai') {
+          toast.success(`${label} imported and structured with AI!`)
+        } else {
+          toast.success(`${label} imported`)
+          if (error) {
+            toast('AI structuring was unavailable — the local parser was used. Please review every field.', {
+              icon: '⚠️',
+              duration: 6000,
+            })
+          }
+        }
+      }
+
       if (file.name.endsWith('.json')) {
         const text = await file.text()
         const parsed = JSON.parse(text)
         const structured = jsonResumeToStructured(parsed) || parsed
         populateFromStructured(structured)
         toast.success('JSON Resume imported!')
-      } else if (file.name.endsWith('.md') || file.name.endsWith('.txt')) {
+      } else if (file.name.endsWith('.md') && /^##\s+/m.test(await file.text())) {
+        // Markdown that already has section headings is deterministic; no need
+        // to spend an AI call on it.
         const text = await file.text()
         const structured = markdownToStructured(text, file.name.replace(/\.[^/.]+$/, ''))
         populateFromStructured(structured)
-        toast.success('Resume text imported!')
+        toast.success('Markdown resume imported!')
+      } else if (file.name.endsWith('.md') || file.name.endsWith('.txt')) {
+        // Plain text (or markdown without headings) goes through the AI
+        // structurer first, with the local parser as a fallback.
+        const text = await file.text()
+        const { structured, source, error } = await structureResumeText(text, {
+          fileName: file.name,
+          jobRole: targetRole,
+        })
+        applyImport(structured, source, error, 'Resume text')
       } else if (file.type === 'application/pdf' || file.name.endsWith('.pdf')) {
         // Extract in the browser (pdf.js) — the same path the Upload page
         // uses. The old resumeApi.upload() method never existed and threw on
@@ -567,21 +601,24 @@ const [goalProgress, setGoalProgress] = useState(0)
         if (!extracted.trim()) {
           throw new Error('No selectable text found in that PDF. Try a DOCX or paste the text.')
         }
-        const structured = markdownToStructured(extracted, file.name.replace(/\.[^/.]+$/, ''))
-        populateFromStructured(structured)
-        toast.success('PDF resume parsed & imported!')
+        const { structured, source, error } = await structureResumeText(extracted, {
+          fileName: file.name,
+          jobRole: targetRole,
+        })
+        applyImport(structured, source, error, 'PDF resume')
       } else if (file.name.endsWith('.docx')) {
-        // DOCX → plain text → existing markdown/structure parser. Loaded on
-        // demand so the ~500 KB mammoth bundle is not in the initial chunk.
+        // DOCX → plain text → AI structuring (mammoth is lazy-loaded).
         const mammoth = await import('mammoth')
         const arrayBuffer = await file.arrayBuffer()
         const { value } = await mammoth.extractRawText({ arrayBuffer })
         if (!value.trim()) {
           throw new Error('No text found in that DOCX.')
         }
-        const structured = markdownToStructured(value, file.name.replace(/\.[^/.]+$/, ''))
-        populateFromStructured(structured)
-        toast.success('DOCX resume imported!')
+        const { structured, source, error } = await structureResumeText(value, {
+          fileName: file.name,
+          jobRole: targetRole,
+        })
+        applyImport(structured, source, error, 'DOCX resume')
       } else {
         toast.error('Please upload a PDF, DOCX, JSON, Markdown, or TXT file.')
       }
@@ -609,6 +646,26 @@ const [goalProgress, setGoalProgress] = useState(0)
         location: s.personal.location || prev.location,
         summary: s.personal.summary || prev.summary,
       }))
+
+      // A resume headline is a sensible default for the target role; the user
+      // can still change it.
+      if (s.personal.title) {
+        setTargetRole((prev) => prev || s.personal.title)
+      }
+
+      // The phone field is split into country code + digits. Imported values
+      // used to be written to `personal.phone` only, leaving the actual phone
+      // input empty.
+      const rawPhone = String(s.personal.phone || '').trim()
+      if (rawPhone) {
+        const intl = rawPhone.match(/^\+\s*(\d{1,3})[\s.-]*(.*)$/)
+        if (intl) {
+          setPhoneCode(`+${intl[1]}`)
+          setPhoneDigits(intl[2].replace(/\D/g, ''))
+        } else {
+          setPhoneDigits(rawPhone.replace(/\D/g, ''))
+        }
+      }
     }
     if (Array.isArray(s.experience) && s.experience.length) {
       setExperience(s.experience.map(e => ({
@@ -641,7 +698,22 @@ const [goalProgress, setGoalProgress] = useState(0)
       })))
     }
     if (Array.isArray(s.skills) && s.skills.length) {
-      setSkills(s.skills.map(sk => sk.name || sk).join(', '))
+      // Keep categories as "**Category:** a, b" lines so the canvas, markdown
+      // and canonical document all agree (and categories survive templates).
+      const grouped = new Map()
+      for (const skill of s.skills) {
+        const name = typeof skill === 'string' ? skill : (skill?.name || '')
+        if (!name) continue
+        const category = typeof skill === 'object' && skill?.category ? skill.category : ''
+        if (!grouped.has(category)) grouped.set(category, [])
+        grouped.get(category).push(name)
+      }
+      const lines = [...grouped.entries()].map(([category, names]) => (
+        category && category !== 'General'
+          ? `**${category}:** ${names.join(', ')}`
+          : names.join(', ')
+      ))
+      setSkills(lines.join('\n'))
     }
     if (Array.isArray(s.certifications) && s.certifications.length) {
       setCertifications(s.certifications)
@@ -2959,7 +3031,7 @@ useEffect(() => {
                 </button>
               </div>
               <p className="text-xs text-muted-foreground leading-relaxed">
-                Upload a PDF, DOCX, JSON Resume (.json), Markdown (.md), or Plaintext (.txt) file. PDF text is extracted in your browser; DOCX is parsed locally and nothing is uploaded to a third party.
+                Upload a PDF, DOCX, JSON Resume (.json), Markdown (.md), or Plaintext (.txt) file. Text is extracted in your browser, then structured with your active AI provider; if AI is unavailable, the local parser is used instead.
               </p>
               <label className="border-2 border-dashed border-border rounded-xl p-8 flex flex-col items-center justify-center cursor-pointer hover:border-primary/50 transition-colors bg-muted/20 hover:bg-muted/40">
                 <Upload className="w-8 h-8 text-primary mb-2" />

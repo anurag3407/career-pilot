@@ -3,6 +3,8 @@ import { useNavigate } from 'react-router-dom'
 import toast from 'react-hot-toast'
 import { motion } from 'framer-motion'
 import { uploadApi, resumeApi } from '../services/api'
+import { structureResumeText } from '../services/resumeImport'
+import { structuredToMarkdown } from '../utils/resumeParser'
 import Button from '../components/Button'
 import DropZone from '../components/DropZone'
 import { FileText, Upload as UploadIcon, CheckCircle, Target, BarChart3, Zap, Linkedin, ArrowRight, User, Briefcase, GraduationCap, PlusCircle, TextSelect } from 'lucide-react'
@@ -38,12 +40,31 @@ export default function Upload() {
         throw new Error('Could not extract text from this PDF.')
       }
 
-      // Create resume automatically
+      // Structure the extracted text so the saved resume opens with clean
+      // fields (not a raw text blob) and the builder/editor can edit it.
+      const { structured, source } = await structureResumeText(extractedText, {
+        fileName: selectedFile.name,
+        signal: controller.signal,
+      })
+
+      const hasStructuredContent = Boolean(
+        structured?.personal?.name ||
+        structured?.experience?.length ||
+        structured?.education?.length ||
+        structured?.skills?.length ||
+        structured?.projects?.length
+      )
+
+      // Create resume automatically. If neither AI nor the local parser found
+      // a usable structure, preserve the extracted text rather than saving an
+      // empty document.
       const resumeTitle = `Resume - ${new Date().toLocaleDateString()}`
       const resumeResponse = await resumeApi.create(
         {
-          originalText: extractedText,
+          originalText: hasStructuredContent ? structuredToMarkdown(structured) : extractedText,
+          ...(hasStructuredContent ? { structuredData: structured } : {}),
           title: resumeTitle,
+          source: 'upload',
           ...(response.data?.pdfUrl ? { pdfUrl: response.data.pdfUrl } : {})
         },
         { signal: controller.signal }
@@ -55,7 +76,11 @@ export default function Upload() {
       }
 
       setUploadComplete(true)
-      toast.success('Resume uploaded successfully!')
+      toast.success(
+        source === 'ai'
+          ? 'Resume parsed and structured with AI!'
+          : 'Resume uploaded successfully!'
+      )
 
       // Land on the always-available View page; AI enhancement is one click
       // away and is only offered when its backend is deployed.

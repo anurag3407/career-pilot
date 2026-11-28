@@ -116,6 +116,79 @@ Tech: Assembly, AGC Architecture
     )
   })
 
+  test('parses plain text extracted from a PDF (no markdown headings)', () => {
+    const raw = `Anurag Mishra +91-7061633407
+anuragm.ug24.cs@nitp.ac.in
+Software Engineer
+Bengaluru, Karnataka, India
+
+SUMMARY
+Final-year computer science student building reliable backend systems.
+
+TECHNICAL SKILLS
+Languages: C++, Python, JavaScript
+Cloud: AWS, Redis, Docker
+
+EXPERIENCE
+Software Engineer Intern
+Acme Corp | Jan 2024 - Present
+- Built a distributed cache that cut p95 latency by 40%.
+- Led a team of 3 engineers.
+
+EDUCATION
+B.Tech in Computer Science
+NIT Patna | 2021 - 2025
+GPA: 8.7`
+
+    const data = markdownToStructured(raw)
+
+    expect(data.personal.name).toBe('Anurag Mishra')
+    expect(data.personal.phone).toBe('+91-7061633407')
+    expect(data.personal.email).toBe('anuragm.ug24.cs@nitp.ac.in')
+    expect(data.personal.title).toBe('Software Engineer')
+    expect(data.personal.location).toBe('Bengaluru, Karnataka, India')
+    expect(data.personal.summary).toContain('Final-year computer science student')
+
+    expect(data.experience).toHaveLength(1)
+    expect(data.experience[0].role).toBe('Software Engineer Intern')
+    expect(data.experience[0].company).toBe('Acme Corp')
+    expect(data.experience[0].bullets).toHaveLength(2)
+
+    expect(data.skills.some((skill) => skill.name === 'Redis')).toBe(true)
+    expect(data.skills.some((skill) => skill.name === 'AWS')).toBe(true)
+    expect(data.education[0].institution).toBe('NIT Patna')
+  })
+
+  test('never treats a comma-separated skill list as a location', () => {
+    const data = markdownToStructured(`Anurag Mishra
+anurag@example.com
+
+SUMMARY
+Backend engineer.
+
+SKILLS
+Redis, AWS,
+React, Node`) // no heading punctuation; last line is a skill list
+
+    expect(data.personal.location).toBe('')
+    expect(data.personal.name).toBe('Anurag Mishra')
+  })
+
+  test('parses a one-line role | company | dates entry', () => {
+    const data = markdownToStructured(`Anurag Mishra
+anurag@example.com
+
+EXPERIENCE
+Software Engineer | Acme Corp | Jan 2024 - Present
+- Built a distributed cache that cut p95 latency by 40%.`)
+
+    expect(data.experience).toHaveLength(1)
+    expect(data.experience[0].role).toBe('Software Engineer')
+    expect(data.experience[0].company).toBe('Acme Corp')
+    expect(data.experience[0].current).toBe(true)
+    expect(data.experience[0].bullets).toHaveLength(1)
+  })
+
   test('structuredToMarkdown produces clean ATS markdown preserving custom sections', () => {
     const data = markdownToStructured(sampleMarkdown)
     const regeneratedMd = structuredToMarkdown(data)

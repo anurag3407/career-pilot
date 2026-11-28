@@ -48,7 +48,7 @@ are gradually being hydrated into the structured document.
 | Multi-device autosave / draft recovery | Reactive Resume | MIT | localStorage only today; server draft is Phase 4. |
 | Collaboration comments | Reactive Resume | MIT | Express-only today; D1 comments + presence is Phase 4. |
 
-## What shipped in the unification pass (2026-11-28)
+## What shipped in the unification pass (2026-11-28 → 2026-11-29)
 
 ### Document & validation
 - `context/ResumeContext.jsx`
@@ -74,6 +74,34 @@ are gradually being hydrated into the structured document.
 - Post-save/upload/text flows now land on the View page; Enhance is an explicit
   action with clear errors when its backend is absent.
 
+### Import & parsing (2026-11-29)
+- New `services/resumeImport.js` is the single import contract:
+  - AI-first prompt asks for **JSON Resume** (plus `customSections` and
+    `sectionOrder` extensions) with explicit rules for name, phone, location,
+    dates, bullets, skills and custom sections.
+  - The prompt forbids putting phones/emails/titles in the name and skills in
+    the location — the two failures visible in the builder screenshot.
+  - A recall pass fills fields the model left blank from the local parser
+    without overwriting AI values.
+  - If the provider has no JSON mode, the import retries once as plain text;
+    if AI is unavailable, it falls back to the local parser.
+- `utils/resumeParser.js` now handles **plain text extracted from PDFs**:
+  - `markdownizePlainText()` detects plain-text section headings (Summary,
+    Experience, Education, Skills, Projects, Certifications, Awards, Languages,
+    Volunteering, etc.) and normalizes bullet glyphs.
+  - Name/title extraction strips phone/email/URLs from the name line and splits
+    `Name | Title` / `Name, Title` headers.
+  - Phone extraction scores candidates instead of taking the first match, so
+    the number on the name/email line wins over IDs and date ranges.
+  - Location extraction rejects skill lists (`Redis, AWS`), validates US
+    states/country names, and only trusts ambiguous `City, Region` values in
+    the header.
+  - Plain-text experience/education entries are recognized without `###`
+    markers, including `Role | Company | Jan 2024 - Present` one-liners.
+- Builder PDF/DOCX/TXT imports and `/upload` now use the AI structurer; `Text
+  to Resume` reuses it too. Imported phones populate the split country-code /
+  digit fields, and skills keep their categories in the canvas and templates.
+
 ### Saved resume
 - Client-side text-layer PDF fallback when `/api/resumes/:id/download` is not
   deployed; the misleading font/size export toast is gone; font/size controls
@@ -90,8 +118,8 @@ are gradually being hydrated into the structured document.
   no longer overwrite `enhancedText` with an empty stream.
 
 ### Verification
-- Frontend: 244 tests passing (40 files), including new document/ATS tests and a
-  Save-validation test.
+- Frontend: 252 tests passing (41 files), including new document/ATS,
+  AI-import and plain-text parser tests.
 - Worker: 14 E2E tests passing, including template persistence, public share,
   version numbering and tenant isolation.
 - `npm run build` green; validator/cheerio and mammoth are lazy chunks.

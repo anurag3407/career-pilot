@@ -54,51 +54,33 @@ export function normalizeHeaderTitle(title = '') {
 }
 
 /**
- * Parses contact information from markdown text or headers
+ * Recognizes a plain-text job header such as "Software Engineer Intern" or
+ * "Software Engineer | Acme Corp" so PDF text (which has no `###` markers)
+ * still produces real experience entries.
  */
-function extractContactInfo(lines, existingPersonal = {}) {
-  const p = { ...existingPersonal }
+function looksLikeExperienceHeader(line) {
+  const value = stripFormatting(line)
+  if (!value || value.length > 100) return false
+  if (/^[-*•●▪◦]/.test(String(line || '').trim())) return false
+  if (DATE_RANGE_RE.test(value)) return false
+  if (/@|https?:|linkedin|github/i.test(value)) return false
+  const words = value.split(/\s+/).filter(Boolean)
+  if (words.length > 14) return false
+  return ROLE_WORD_RE.test(value)
+}
 
-  const emailRegex = /([a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,})/i
-  const phoneRegex = /(\+?\d{1,4}[-.\s]?\(?\d{1,4}\)?[-.\s]?\d{1,4}[-.\s]?\d{1,9})/
-  const linkedinRegex = /(?:https?:\/\/)?(?:www\.)?linkedin\.com\/in\/([a-zA-Z0-9_-]+)/i
-  const githubRegex = /(?:https?:\/\/)?(?:www\.)?github\.com\/([a-zA-Z0-9_-]+)/i
-  const urlRegex = /https?:\/\/[^\s)\]]+/i
-
-  for (const line of lines) {
-    if (!p.email) {
-      const m = line.match(emailRegex)
-      if (m) p.email = m[1]
-    }
-    if (!p.phone) {
-      const m = line.match(phoneRegex)
-      if (m && m[1].replace(/\D/g, '').length >= 7) p.phone = m[1].trim()
-    }
-    if (!p.linkedin) {
-      const m = line.match(linkedinRegex)
-      if (m) p.linkedin = m[0].startsWith('http') ? m[0] : `https://${m[0]}`
-    }
-    if (!p.github) {
-      const m = line.match(githubRegex)
-      if (m) p.github = m[0].startsWith('http') ? m[0] : `https://${m[0]}`
-    }
-    if (!p.website) {
-      // Find a url that is neither linkedin nor github
-      const m = line.match(urlRegex)
-      if (m && !m[0].includes('linkedin.com') && !m[0].includes('github.com')) {
-        p.website = m[0]
-      }
-    }
-    // Location check: City, State or City, Country pattern
-    if (!p.location) {
-      const locMatch = line.match(/([A-Z][a-zA-Z\s]+,\s*[A-Z]{2,}(?:\s*[A-Z]{2,})?)/)
-      if (locMatch && !locMatch[1].includes('LinkedIn') && !locMatch[1].includes('GitHub')) {
-        p.location = locMatch[1].trim()
-      }
+function splitRoleAndCompany(line) {
+  const parts = stripFormatting(line)
+    .split(/\s+(?:at|@)\s+|\s*[|,]\s*|\s+[-–—]\s+/i)
+    .map((part) => part.trim())
+    .filter(Boolean)
+  if (parts.length >= 2) {
+    return {
+      role: parts[0],
+      company: parts.slice(1).join(' | ').replace(/[|•·\-\s]+$/, '').trim(),
     }
   }
-
-  return p
+  return { role: stripFormatting(line), company: '' }
 }
 
 /**
@@ -156,6 +138,46 @@ function parseExperienceSection(lines) {
       continue
     }
 
+    // One-line entry: "Software Engineer | Acme Corp | Jan 2024 - Present".
+    const inlineDate = line.match(INLINE_DATE_RE)
+    if (inlineDate && ROLE_WORD_RE.test(line)) {
+      if (current) flush()
+      const withoutDate = line
+        .replace(inlineDate[0], '')
+        .replace(/[|•·\-\s]+$/, '')
+        .trim()
+      const parsed = splitRoleAndCompany(withoutDate)
+      const isCurrent = /present|current/i.test(inlineDate[2] || '')
+      current = {
+        role: parsed.role,
+        company: parsed.company,
+        location: '',
+        startDate: toMonthValue(inlineDate[1]),
+        endDate: isCurrent ? '' : toMonthValue(inlineDate[2]),
+        current: isCurrent,
+        period: inlineDate[0].trim(),
+        bullets: [],
+      }
+      continue
+    }
+
+    // Plain-text job header (PDF text has no ### markers).
+    if (looksLikeExperienceHeader(line)) {
+      if (current) flush()
+      const parsed = splitRoleAndCompany(line)
+      current = {
+        role: parsed.role,
+        company: parsed.company,
+        location: '',
+        startDate: '',
+        endDate: '',
+        current: false,
+        period: '',
+        bullets: [],
+      }
+      continue
+    }
+
     // If we have a current entry, check for sub-metadata (date, location) or bullet points
     if (current) {
       // Bullet point detection
@@ -168,21 +190,24 @@ function parseExperienceSection(lines) {
       // Check for dates like "Jan 2021 - Present" or "2020 - 2023"
       const dateMatch = line.match(/\b((?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.?\s+\d{4}|\d{4})\s*[-–—to]+\s*((?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.?\s+\d{4}|\d{4}|Present|Current)\b/i)
       if (dateMatch) {
-        current.startDate = dateMatch[1].trim()
-        current.endDate = dateMatch[2].trim()
-        current.current = /Present|Current/i.test(dateMatch[2])
+        const isCurrent = /Present|Current/i.test(dateMatch[2] || '')
+        current.startDate = toMonthValue(dateMatch[1])
+        current.endDate = isCurrent ? '' : toMonthValue(dateMatch[2])
+        current.current = isCurrent
         current.period = dateMatch[0].trim()
 
-        // Remainder of line might be location or company
+        // Remainder of the line is usually the company (or company + location).
         const lineWithoutDate = line.replace(dateMatch[0], '').replace(/[-–—|•]/g, '').trim()
-        if (lineWithoutDate && !current.location) {
-          current.location = lineWithoutDate
+        if (lineWithoutDate) {
+          if (!current.company) current.company = lineWithoutDate
+          else if (!current.location && looksLikeLocation(lineWithoutDate, i)) current.location = lineWithoutDate
         }
         continue
       }
 
-      // If text line is not a bullet, check if company/location wasn't set or treat as descriptive text
-      if (!current.company && line.length < 60 && !line.includes('.')) {
+      if (!current.location && looksLikeLocation(line, i)) {
+        current.location = line
+      } else if (!current.company && line.length < 60 && !line.includes('.')) {
         current.company = line
       } else if (line) {
         current.bullets.push(line)
@@ -201,6 +226,16 @@ function parseExperienceSection(lines) {
   }
   flush()
   return entries
+}
+
+const DEGREE_RE = /(?:Bachelor|Master|Doctor|PhD|B\.?Tech|M\.?Tech|B\.?E\.?|M\.?E\.?|B\.?S\.?|M\.?S\.?|B\.?A\.?|M\.?A\.?|B\.?Com|M\.?Com|BSc|MSc|MBA|Associate|Diploma)/i
+
+function parseDegreeText(text = '') {
+  const value = stripFormatting(text).replace(/^[-,|:\s]+/, '').trim()
+  if (!value) return { degree: '', field: '' }
+  const inMatch = value.match(/^(.+?)\s+(?:in|of)\s+(.+)$/i)
+  if (inMatch) return { degree: inMatch[1].trim(), field: inMatch[2].trim() }
+  return { degree: value, field: '' }
 }
 
 /**
@@ -268,9 +303,23 @@ function parseEducationSection(lines) {
 
       const dateMatch = line.match(/\b((?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.?\s+\d{4}|\d{4})\s*[-–—to]*\s*((?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.?\s+\d{4}|\d{4}|Present|Current)?\b/i)
       if (dateMatch) {
-        current.startDate = dateMatch[1] || ''
-        current.endDate = dateMatch[2] || ''
+        const isCurrent = /present|current/i.test(dateMatch[2] || '')
+        current.startDate = toMonthValue(dateMatch[1])
+        current.endDate = isCurrent ? '' : toMonthValue(dateMatch[2])
         current.period = dateMatch[0].trim()
+
+        const lineWithoutDate = line.replace(dateMatch[0], '').replace(/[-–—|•,]/g, '').trim()
+        if (lineWithoutDate) {
+          if (!current.institution) {
+            current.institution = lineWithoutDate
+          } else if (!current.degree && DEGREE_RE.test(current.institution)) {
+            // The previous line was a degree, not the institution.
+            const parsedDegree = parseDegreeText(current.institution)
+            current.degree = parsedDegree.degree
+            current.field = parsedDegree.field
+            current.institution = lineWithoutDate
+          }
+        }
       }
 
       const degreeMatch = line.match(/(?:Bachelor|Master|Doctor|PhD|B\.S\.|M\.S\.|B\.A\.|M\.A\.|Associate|B\.Tech|M\.Tech|BSc|MSc|Degree)[^,\n]*/i)
@@ -282,15 +331,34 @@ function parseEducationSection(lines) {
       if (bulletMatch) {
         current.highlights.push(bulletMatch[1].trim())
       } else if (!gpaMatch && !dateMatch && !degreeMatch) {
-        if (!current.description) {
+        if (!current.institution && line.length < 90) {
+          current.institution = line
+        } else if (!current.description) {
           current.description = line
         }
       }
-    } else {
-      if (line) {
+    } else if (line) {
+      if (DEGREE_RE.test(line)) {
+        const parsedDegree = parseDegreeText(line)
+        current = {
+          institution: '',
+          degree: parsedDegree.degree,
+          field: parsedDegree.field,
+          startDate: '',
+          endDate: '',
+          period: '',
+          gpa: '',
+          highlights: [],
+        }
+      } else {
         current = {
           institution: line,
           degree: '',
+          field: '',
+          startDate: '',
+          endDate: '',
+          period: '',
+          gpa: '',
           highlights: [],
         }
       }
@@ -508,6 +576,397 @@ function parseCustomSection(title, lines, order = 0) {
 }
 
 /**
+ * Helpers for parsing plain text extracted from PDFs/DOCX files.
+ *
+ * Raw PDF text has no markdown headings, so "SUMMARY", "EXPERIENCE" and
+ * "SKILLS" arrive as ordinary lines. Without normalization every line lands in
+ * the header, which is how a phone number ends up in the name and "Redis, AWS"
+ * ends up in the location. These helpers detect headings, isolate the name and
+ * title, and reject skill lists when looking for a location.
+ */
+const SECTION_ALIASES = new Set([
+  ...Object.keys(CANONICAL_SECTION_KEYS),
+  'about me',
+  'career objective',
+  'employment history',
+  'open source',
+  'soft skills',
+  'awards',
+  'honors',
+  'honors & awards',
+  'honours',
+  'honours & awards',
+  'achievements',
+  'accomplishments',
+  'languages',
+  'publications',
+  'patents',
+  'volunteer',
+  'volunteering',
+  'volunteer experience',
+  'activities',
+  'extracurricular activities',
+  'leadership',
+  'positions of responsibility',
+  'interests',
+  'hobbies',
+  'references',
+  'coursework',
+  'relevant coursework',
+  'training',
+  'workshops',
+  'conferences',
+  'contact',
+  'personal details',
+  'professional background',
+  'career history',
+  'technical expertise',
+  'areas of expertise',
+  'expertise',
+  'qualifications',
+  'academic qualifications',
+  'education & training',
+  'training & certifications',
+  'certifications and training',
+  'licenses & certifications',
+  'honors and awards',
+  'awards & honors',
+  'volunteer work',
+  'community involvement',
+  'professional development',
+  'selected projects',
+  'technical projects',
+])
+
+const SECTION_KEYWORD_RE = /\b(experience|employment|education|academic|project|skill|summar|profile|objective|certificat|licen[cs]e|award|honou?r|achievement|accomplishment|language|publication|patent|volunteer|activit|extracurricular|leadership|responsibilit|interest|hobb|reference|coursework|training|workshop|conference|background|qualification|expertise|competenc|involvement|development)\b/i
+
+const NON_NAME_WORDS = new Set([
+  'resume', 'curriculum', 'vitae', 'cv', 'profile', 'summary', 'contact', 'details',
+  'email', 'phone', 'mobile', 'address', 'linkedin', 'github', 'portfolio',
+  'engineer', 'developer', 'manager', 'analyst', 'designer', 'consultant', 'architect',
+  'scientist', 'intern', 'specialist', 'administrator', 'director', 'officer', 'lead',
+  'president', 'founder', 'student', 'researcher', 'professor', 'teacher', 'nurse',
+  'accountant', 'attorney',
+])
+
+const ROLE_WORD_RE = /\b(engineer|developer|manager|analyst|designer|consultant|architect|scientist|intern|specialist|administrator|director|officer|lead|head|president|founder|student|researcher|professor|teacher|nurse|accountant|attorney)\b/i
+
+const LOCATION_SKILL_TOKENS = new Set([
+  'aws', 'gcp', 'azure', 'redis', 'react', 'reactjs', 'node', 'nodejs', 'java', 'python',
+  'sql', 'mysql', 'postgresql', 'postgres', 'mongodb', 'docker', 'kubernetes',
+  'javascript', 'typescript', 'html', 'css', 'tailwind', 'git', 'github', 'linux',
+  'figma', 'excel', 'tableau', 'node.js', 'next.js', 'express', 'django', 'flask',
+  'spring', 'go', 'rust', 'php', 'ruby', 'swift', 'kotlin', 'flutter', 'firebase',
+  'supabase', 'vercel', 'netlify', 'kafka', 'spark', 'hadoop', 'graphql', 'rest',
+  'api', 'microservices', 'devops', 'ci/cd', 'jenkins', 'terraform', 'ansible',
+])
+
+const COUNTRY_NAMES = new Set([
+  'india', 'united states', 'united states of america', 'usa', 'us', 'united kingdom',
+  'uk', 'england', 'canada', 'australia', 'germany', 'france', 'netherlands', 'singapore',
+  'uae', 'united arab emirates', 'japan', 'china', 'brazil', 'mexico', 'spain', 'italy',
+  'poland', 'sweden', 'switzerland', 'ireland', 'new zealand', 'south africa', 'nigeria',
+  'kenya', 'pakistan', 'bangladesh', 'sri lanka', 'nepal', 'indonesia', 'malaysia',
+  'vietnam', 'philippines', 'south korea', 'korea', 'israel', 'turkey', 'egypt',
+])
+
+const US_STATE_CODES = new Set([
+  'AL', 'AK', 'AZ', 'AR', 'CA', 'CO', 'CT', 'DE', 'FL', 'GA', 'HI', 'ID', 'IL', 'IN',
+  'IA', 'KS', 'KY', 'LA', 'ME', 'MD', 'MA', 'MI', 'MN', 'MS', 'MO', 'MT', 'NE', 'NV',
+  'NH', 'NJ', 'NM', 'NY', 'NC', 'ND', 'OH', 'OK', 'OR', 'PA', 'RI', 'SC', 'SD', 'TN',
+  'TX', 'UT', 'VT', 'VA', 'WA', 'WV', 'WI', 'WY', 'DC',
+])
+
+const US_STATE_NAMES = new Set([
+  'alabama', 'alaska', 'arizona', 'arkansas', 'california', 'colorado', 'connecticut',
+  'delaware', 'florida', 'georgia', 'hawaii', 'idaho', 'illinois', 'indiana', 'iowa',
+  'kansas', 'kentucky', 'louisiana', 'maine', 'maryland', 'massachusetts', 'michigan',
+  'minnesota', 'mississippi', 'missouri', 'montana', 'nebraska', 'nevada', 'new hampshire',
+  'new jersey', 'new mexico', 'new york', 'north carolina', 'north dakota', 'ohio',
+  'oklahoma', 'oregon', 'pennsylvania', 'rhode island', 'south carolina', 'south dakota',
+  'tennessee', 'texas', 'utah', 'vermont', 'virginia', 'washington', 'west virginia',
+  'wisconsin', 'wyoming',
+])
+
+const EMAIL_RE = /([a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,})/i
+const URL_RE = /https?:\/\/[^\s)\]]+/i
+const LINKEDIN_RE = /(?:https?:\/\/)?(?:www\.)?linkedin\.com\/in\/([a-zA-Z0-9_-]+)/i
+const GITHUB_RE = /(?:https?:\/\/)?(?:www\.)?github\.com\/([a-zA-Z0-9_-]+)/i
+const PHONE_RE = /(?:\+?\d{1,3}[\s.-]?)?(?:\(?\d{2,4}\)?[\s.-]?)?\d{3,4}[\s.-]?\d{3,4}(?:[\s.-]?\d{1,4})?/g
+const DATE_RANGE_RE = /\b(19|20)\d{2}\s*[-–—]\s*((19|20)\d{2}|present|current)\b/i
+const INLINE_DATE_RE = /\b((?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.?\s+\d{4}|\d{4})\s*[-–—]\s*((?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.?\s+\d{4}|\d{4}|Present|Current)\b/i
+
+const MONTH_INDEX = {
+  jan: '01', feb: '02', mar: '03', apr: '04', may: '05', jun: '06',
+  jul: '07', aug: '08', sep: '09', oct: '10', nov: '11', dec: '12',
+}
+
+function toMonthValue(token = '') {
+  const value = String(token).trim()
+  const monthYear = value.match(/^([A-Za-z]+)\.?\s+(\d{4})$/)
+  if (monthYear) {
+    const month = MONTH_INDEX[monthYear[1].slice(0, 3).toLowerCase()]
+    if (month) return `${monthYear[2]}-${month}`
+  }
+  return value
+}
+
+function stripFormatting(value) {
+  return String(value || '')
+    .replace(/^\s*[#*_>-]+\s*/, '')
+    .replace(/[*_]+$/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
+function stripContactBits(value) {
+  return stripFormatting(value)
+    .replace(new RegExp(EMAIL_RE.source, 'gi'), ' ')
+    .replace(new RegExp(URL_RE.source, 'gi'), ' ')
+    .replace(PHONE_RE, ' ')
+    .replace(/\b(?:linkedin|github|portfolio|email|e-mail|phone|mobile|tel)\b\s*:?/gi, ' ')
+    .replace(/[|•·]/g, ' ')
+    .replace(/\s{2,}/g, ' ')
+    .trim()
+}
+
+function looksLikePersonName(value) {
+  const name = stripContactBits(value)
+  if (!name || name.length < 2 || name.length > 60) return false
+  if (/[@\d]/.test(name)) return false
+  if (/https?:|www\.|linkedin|github|\.com/i.test(name)) return false
+  const words = name.split(/\s+/).filter(Boolean)
+  if (words.length < 2 || words.length > 5) return false
+  if (!words.every((word) => /^[A-Za-z][A-Za-z.'’-]*$/.test(word))) return false
+  if (words.some((word) => NON_NAME_WORDS.has(word.toLowerCase()))) return false
+  return true
+}
+
+function looksLikeTitle(value) {
+  const title = stripContactBits(value)
+  if (!title || title.length > 80) return false
+  if (/[@\d]|https?:|linkedin|github/i.test(title)) return false
+  return ROLE_WORD_RE.test(title)
+}
+
+function isSectionHeading(line) {
+  const raw = String(line || '').trim()
+  if (!raw || raw.length > 48) return false
+  if (/^[-*•●▪◦]/.test(raw)) return false
+  if (/[@\d]|https?:|\.(com|org|in)\b/i.test(raw)) return false
+  if (/[.!?]$/.test(raw)) return false
+
+  const value = stripFormatting(raw).replace(/[:\s]+$/, '')
+  const normalized = value.toLowerCase().replace(/[&/]/g, ' ').replace(/\s+/g, ' ').trim()
+  if (!normalized) return false
+  if (SECTION_ALIASES.has(normalized)) return true
+
+  // Short heading-like phrases such as "WORK EXPERIENCE" or "Technical Skills".
+  const words = normalized.split(' ').filter(Boolean)
+  if (words.length <= 5 && SECTION_KEYWORD_RE.test(normalized)) return true
+  return false
+}
+
+/**
+ * Insert `##` before plain-text section headings and normalize bullet glyphs.
+ * Returns the input unchanged when it already uses markdown headings.
+ */
+export function markdownizePlainText(text = '') {
+  const source = String(text || '')
+  if (!source.trim()) return source
+  if (/^##\s+/m.test(source)) return source
+
+  const output = []
+  for (const rawLine of source.replace(/\r/g, '').split('\n')) {
+    const line = rawLine.replace(/\t/g, ' ').trimEnd()
+    const trimmed = line.trim()
+    if (isSectionHeading(trimmed)) {
+      output.push(`## ${stripFormatting(trimmed).replace(/[:]+$/, '')}`)
+      continue
+    }
+    const bullet = trimmed.match(/^(?:[•●▪◦*·]|-(?!-))\s+(.+)$/)
+    if (bullet) {
+      output.push(`- ${bullet[1].trim()}`)
+      continue
+    }
+    output.push(line)
+  }
+  return output.join('\n')
+}
+
+function extractNameAndTitle(headerLines, fallbackTitle = '') {
+  let name = ''
+  let title = ''
+  const lines = headerLines.slice(0, 10)
+
+  for (let index = 0; index < lines.length && !name; index += 1) {
+    const cleaned = stripFormatting(lines[index]).replace(/^#+\s*/, '')
+    const segments = cleaned
+      .split(/\s*[|•·]\s*|\s+[–—]\s*|\s*,\s*/)
+      .map((segment) => segment.trim())
+      .filter(Boolean)
+
+    for (const segment of segments) {
+      if (looksLikePersonName(segment)) {
+        name = stripContactBits(segment)
+        break
+      }
+    }
+    if (!name && looksLikePersonName(cleaned)) {
+      name = stripContactBits(cleaned)
+    }
+    if (name) {
+      const possibleTitle = segments.find((segment) => {
+        const candidate = stripContactBits(segment)
+        return candidate && candidate !== name && looksLikeTitle(candidate)
+      })
+      if (possibleTitle && !title) title = stripContactBits(possibleTitle)
+    }
+  }
+
+  if (!name && fallbackTitle) {
+    const fallback = fallbackTitle.replace(/^Resume\s*[-–—:]\s*/i, '').trim()
+    if (looksLikePersonName(fallback)) name = stripContactBits(fallback)
+  }
+
+  if (!title) {
+    for (const line of lines) {
+      const cleaned = stripContactBits(line)
+      if (cleaned && !looksLikePersonName(cleaned) && looksLikeTitle(cleaned)) {
+        title = cleaned
+        break
+      }
+    }
+  }
+
+  return { name, title }
+}
+
+function looksLikeLocation(value, lineIndex) {
+  const location = String(value || '').trim()
+  if (!location) return false
+  if (/[@\d]|https?:|linkedin|github/i.test(location)) return false
+  const parts = location.split(',').map((part) => part.trim()).filter(Boolean)
+  if (!parts.length || parts.length > 3) return false
+  if (parts.some((part) => LOCATION_SKILL_TOKENS.has(part.toLowerCase()))) return false
+  if (parts.some((part) => !part || part.length > 40)) return false
+
+  if (parts.length === 1) {
+    return lineIndex <= 3 && /^remote$/i.test(parts[0])
+  }
+
+  if (parts.length === 2) {
+    const [city, region] = parts
+    if (COUNTRY_NAMES.has(region.toLowerCase())) return true
+    if (US_STATE_CODES.has(region.toUpperCase())) return true
+    if (US_STATE_NAMES.has(region.toLowerCase())) return true
+    // City, State/Region (common outside the US). Only trust it in the header,
+    // and never when either side is a technology name.
+    if (lineIndex <= 3) {
+      const titleCase = /^[A-Z][a-z]+(?:\s+[A-Z][a-z]+)*$/
+      return titleCase.test(city) && titleCase.test(region)
+    }
+  }
+
+  if (parts.length === 3) {
+    return COUNTRY_NAMES.has(parts[2].toLowerCase())
+  }
+
+  return false
+}
+
+/**
+ * Parses contact information from markdown text or headers.
+ *
+ * Phone numbers are scored instead of taking the first match: numbers on the
+ * name/email line win over numbers in dates, IDs or body text.
+ */
+function extractContactInfo(lines, existingPersonal = {}) {
+  const p = {
+    name: '',
+    title: '',
+    email: '',
+    phone: '',
+    location: '',
+    website: '',
+    linkedin: '',
+    github: '',
+    ...existingPersonal,
+  }
+  const header = lines.slice(0, 12)
+  let bestPhone = null
+
+  for (let index = 0; index < header.length; index += 1) {
+    const line = header[index]
+    const hasEmail = EMAIL_RE.test(line)
+
+    if (!p.email) {
+      const match = line.match(EMAIL_RE)
+      if (match) p.email = match[1]
+    }
+
+    if (!p.linkedin) {
+      const match = line.match(LINKEDIN_RE)
+      if (match) p.linkedin = match[0].startsWith('http') ? match[0] : `https://${match[0]}`
+    }
+
+    if (!p.github) {
+      const match = line.match(GITHUB_RE)
+      if (match) p.github = match[0].startsWith('http') ? match[0] : `https://${match[0]}`
+    }
+
+    if (!p.website) {
+      const match = line.match(URL_RE)
+      if (match && !match[0].includes('linkedin.com') && !match[0].includes('github.com')) {
+        p.website = match[0]
+      }
+    }
+
+    // Phone: collect candidates and score them later.
+    const candidates = line.match(PHONE_RE) || []
+    for (const raw of candidates) {
+      const digits = (raw.match(/\d/g) || []).length
+      if (digits < 10 || digits > 15) continue
+      if (DATE_RANGE_RE.test(line) && !raw.trim().startsWith('+')) continue
+      if (/\b(19|20)\d{2}\b/.test(raw) && digits <= 10) continue
+
+      let score = 0
+      if (index <= 2) score += 2
+      if (hasEmail) score += 3
+      if (p.name && line.toLowerCase().includes(String(p.name).toLowerCase())) score += 4
+      if (raw.trim().startsWith('+')) score += 2
+      if (/linkedin|github|https?:/i.test(line)) score -= 5
+
+      if (!bestPhone || score > bestPhone.score) {
+        bestPhone = { value: raw.trim(), score }
+      }
+    }
+
+    if (!p.location) {
+      const segments = line
+        .split(/\s*[|•·]\s*/)
+        .map((segment) => segment.trim())
+        .filter(Boolean)
+      for (const segment of segments) {
+        // A single header line can be "Name, City, Country"; strip the name
+        // before testing the location portion.
+        const commaParts = segment.split(',').map((part) => part.trim()).filter(Boolean)
+        const candidate = commaParts.length >= 2 && looksLikePersonName(commaParts[0])
+          ? commaParts.slice(1).join(', ').trim()
+          : segment
+        if (looksLikeLocation(candidate, index)) {
+          p.location = candidate
+          break
+        }
+      }
+    }
+  }
+
+  if (bestPhone) p.phone = bestPhone.value
+  return p
+}
+
+/**
  * Parses a markdown string into the canonical structured resume data shape.
  * Lossless round-tripping for templates, editor, and exports.
  *
@@ -529,7 +988,8 @@ export function markdownToStructured(markdownText = '', fallbackTitle = '') {
     }
   }
 
-  const lines = markdownText.split(/\r?\n/)
+  const normalizedText = markdownizePlainText(markdownText)
+  const lines = normalizedText.split(/\r?\n/)
   const headerLines = []
   const sectionBuckets = []
   let currentSection = null
@@ -562,28 +1022,7 @@ export function markdownToStructured(markdownText = '', fallbackTitle = '') {
   }
 
   // 2. Extract Personal Details
-  let name = ''
-  let title = ''
-
-  // Look for # Name in headerLines
-  for (const hLine of headerLines) {
-    const nameMatch = hLine.match(/^#\s+(.+)$/)
-    if (nameMatch) {
-      name = nameMatch[1].trim()
-      break
-    }
-  }
-
-  if (!name && headerLines.length > 0) {
-    const firstNonEmpty = headerLines.find((l) => l.trim().length > 0)
-    if (firstNonEmpty) {
-      name = firstNonEmpty.replace(/^[*_#]+/, '').replace(/[*_#]+$/, '').trim()
-    }
-  }
-  if (!name && fallbackTitle) {
-    name = fallbackTitle.replace(/^Resume\s*[-–—:]\s*/i, '').trim()
-  }
-
+  const { name, title } = extractNameAndTitle(headerLines, fallbackTitle)
   const personal = extractContactInfo(headerLines, { name, title })
 
   // 3. Process each section bucket
@@ -862,16 +1301,39 @@ function formatCustomToMd(cs) {
 /**
  * Standard JSON Resume (schema.jsonresume.org) to Canonical Structured Format
  */
+function toJsonResumeList(value) {
+  if (Array.isArray(value)) return value.filter(Boolean).map((item) => String(item).trim()).filter(Boolean)
+  if (typeof value !== 'string') return []
+  return value
+    .split(/\r?\n|;|•●▪◦/)
+    .map((item) => item.trim())
+    .filter(Boolean)
+}
+
+function toKeywordList(value) {
+  if (Array.isArray(value)) return value.filter(Boolean).map((item) => String(item).trim()).filter(Boolean)
+  if (typeof value !== 'string') return []
+  return value
+    .split(/\r?\n|[,;•●▪◦]/)
+    .map((item) => item.trim())
+    .filter(Boolean)
+}
+
 export function jsonResumeToStructured(json) {
   if (!json || typeof json !== 'object') return null
   const b = json.basics || {}
+  const location = typeof b.location === 'string'
+    ? b.location
+    : b.location
+    ? [b.location.city, b.location.region, b.location.countryCode].filter(Boolean).join(', ')
+    : ''
 
   const personal = {
     name: b.name || '',
     title: b.label || '',
     email: b.email || '',
     phone: b.phone || '',
-    location: b.location ? [b.location.city, b.location.region, b.location.countryCode].filter(Boolean).join(', ') : '',
+    location,
     website: b.url || '',
     summary: b.summary || '',
     photo: b.image || '',
@@ -886,26 +1348,31 @@ export function jsonResumeToStructured(json) {
   }
 
   const experience = Array.isArray(json.work)
-    ? json.work.map((w) => ({
-        role: w.position || '',
-        company: w.name || '',
-        location: w.location || '',
-        startDate: w.startDate || '',
-        endDate: w.endDate || '',
-        current: !w.endDate || w.endDate.toLowerCase() === 'present',
-        bullets: Array.isArray(w.highlights) ? w.highlights : w.summary ? [w.summary] : [],
-      }))
+    ? json.work.map((w) => {
+        const highlights = toJsonResumeList(w.highlights)
+        return {
+          role: w.position || '',
+          company: w.name || '',
+          location: w.location || '',
+          startDate: w.startDate || '',
+          endDate: w.endDate || '',
+          current: !w.endDate || String(w.endDate).toLowerCase() === 'present',
+          bullets: highlights.length ? highlights : w.summary ? [w.summary] : [],
+        }
+      })
     : []
 
   const education = Array.isArray(json.education)
     ? json.education.map((edu) => ({
         institution: edu.institution || '',
-        degree: [edu.studyType, edu.area].filter(Boolean).join(' in '),
+        // Keep studyType and area separate; the builder/templates render the
+        // field next to the degree, so combining them duplicated the text.
+        degree: edu.studyType || '',
         field: edu.area || '',
         startDate: edu.startDate || '',
         endDate: edu.endDate || '',
         gpa: edu.score || '',
-        highlights: Array.isArray(edu.courses) ? edu.courses : [],
+        highlights: toKeywordList(edu.courses),
       }))
     : []
 
@@ -914,16 +1381,17 @@ export function jsonResumeToStructured(json) {
         title: pr.name || '',
         description: pr.description || '',
         link: pr.url || '',
-        techStack: Array.isArray(pr.keywords) ? pr.keywords : [],
-        bullets: Array.isArray(pr.highlights) ? pr.highlights : [],
+        techStack: toKeywordList(pr.keywords),
+        bullets: toJsonResumeList(pr.highlights),
       }))
     : []
 
   const skills = Array.isArray(json.skills)
     ? json.skills.flatMap((s) => {
         const cat = s.name || 'General'
-        if (Array.isArray(s.keywords) && s.keywords.length) {
-          return s.keywords.map((kw) => ({ name: kw, category: cat, level: s.level || 'Proficient' }))
+        const keywords = toKeywordList(s.keywords)
+        if (keywords.length) {
+          return keywords.map((kw) => ({ name: kw, category: cat, level: s.level || 'Proficient' }))
         }
         return [{ name: cat, category: 'General', level: s.level || 'Proficient' }]
       })
