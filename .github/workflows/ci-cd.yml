@@ -56,7 +56,7 @@ jobs:
       - name: Build SPA and portfolio bundle
         env:
           NODE_OPTIONS: '--max-old-space-size=4096'
-          VITE_AI_GATEWAY_URL: /gateway/v1
+          VITE_AI_GATEWAY_URL: https://careerpilot-gateway.anuragmishra3407.workers.dev/gateway/v1
         run: npm run build
 
       - name: Upload SPA build

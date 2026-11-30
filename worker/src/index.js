@@ -11,6 +11,9 @@
 
 import { handleAuthRoutes, authenticateRequest } from './auth.js';
 import { handleD1Routes } from './db.js';
+import { README_TEMPLATES } from '../../shared/readmeTemplates.js';
+import { buildReadmePrompt } from '../../shared/readmePrompt.js';
+import { cleanGitHubUsername, fetchGitHubProfile } from '../../shared/githubProfile.js';
 
 const JSON_HEADERS = {
   'Content-Type': 'application/json; charset=utf-8',
@@ -237,7 +240,7 @@ function corsHeaders(request, env) {
   return {
     'Access-Control-Allow-Origin': allowed,
     'Access-Control-Allow-Methods': 'GET, POST, PUT, PATCH, DELETE, OPTIONS',
-    'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-User-Id, X-Gateway-Secret, X-AI-Provider, X-AI-Key, X-AI-Model, X-AI-Base-Url, X-Feature',
+    'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-User-Id, X-Gateway-Secret, X-AI-Provider, X-AI-Key, X-AI-Model, X-AI-Base-Url, X-Feature, X-GitHub-Token',
     'Access-Control-Max-Age': '86400',
     Vary: 'Origin',
   };
@@ -587,6 +590,125 @@ async function handleGenerate(request, env) {
     return { data: { text, provider: resolved.provider, model: resolved.model, usage }, status: 200 };
   } catch (err) {
     return { data: { error: err.message || 'AI generation failed' }, status: 502 };
+  }
+}
+
+// ---------------------------------------------------------------------------
+// README generator handlers
+// ---------------------------------------------------------------------------
+function handleReadmeTemplates() {
+  return {
+    data: {
+      success: true,
+      templates: Object.values(README_TEMPLATES).map(({ id, name, description }) => ({
+        id,
+        name,
+        description,
+      })),
+    },
+    status: 200,
+  };
+}
+
+async function handleReadmeFetchProfile(request, env) {
+  const auth = await authenticateRequest(request, env).catch(() => null);
+  if (!auth) return { data: { success: false, error: 'Authentication required' }, status: 401 };
+
+  const body = await request.json().catch(() => null);
+  if (!body) return { data: { success: false, error: 'Invalid JSON body' }, status: 400 };
+
+  const cleanUsername = cleanGitHubUsername(body.username);
+  if (!cleanUsername) {
+    return { data: { success: false, error: 'Invalid GitHub username' }, status: 400 };
+  }
+
+  try {
+    const githubToken = request.headers.get('X-GitHub-Token') || null;
+    const profile = await fetchGitHubProfile(cleanUsername, githubToken);
+    return { data: { success: true, profile }, status: 200 };
+  } catch (err) {
+    return {
+      data: { success: false, error: err.message || 'Failed to fetch GitHub profile' },
+      status: err.status || 500,
+    };
+  }
+}
+
+async function handleReadmeGenerate(request, env) {
+  const auth = await authenticateRequest(request, env).catch(() => null);
+  if (!auth) return { data: { success: false, error: 'Authentication required' }, status: 401 };
+
+  const body = await request.json().catch(() => null);
+  if (!body) return { data: { success: false, error: 'Invalid JSON body' }, status: 400 };
+
+  const cleanUsername = cleanGitHubUsername(body.username);
+  if (!cleanUsername) {
+    return { data: { success: false, error: 'Invalid GitHub username' }, status: 400 };
+  }
+  const template = README_TEMPLATES[body.templateId];
+  if (!template) {
+    return { data: { success: false, error: 'Valid templateId is required' }, status: 400 };
+  }
+
+  let profile;
+  try {
+    const githubToken = request.headers.get('X-GitHub-Token') || null;
+    profile = await fetchGitHubProfile(cleanUsername, githubToken);
+  } catch (err) {
+    return {
+      data: { success: false, error: err.message || 'Failed to fetch GitHub profile' },
+      status: err.status || 500,
+    };
+  }
+
+  const resolved = resolveProvider(request, env, {});
+  if (resolved.error) return { data: { success: false, error: resolved.error }, status: resolved.status };
+
+  const prompt = buildReadmePrompt({
+    profile,
+    template,
+    cleanUsername,
+    customInstructions: body.customInstructions,
+  });
+
+  const started = Date.now();
+  try {
+    const { text, usage } = await generate(
+      resolved.provider,
+      resolved,
+      [{ role: 'user', content: prompt }],
+      { maxTokens: 2048, temperature: 0.7 },
+      env
+    );
+    logUsage(env, {
+      user_id: auth?.user?.id || 'anonymous',
+      feature: 'readme-generator',
+      provider: resolved.provider,
+      model: resolved.model,
+      input_tokens: usage.prompt_tokens ?? 0,
+      output_tokens: usage.completion_tokens ?? 0,
+      latency_ms: Date.now() - started,
+      byok: resolved.byok,
+    });
+
+    let readme = text || '';
+    readme = readme.replace(/^```markdown\n?/i, '').replace(/\n?```$/i, '').trim();
+
+    return {
+      data: {
+        success: true,
+        readme,
+        profile: {
+          username: profile.username,
+          name: profile.name,
+          avatar_url: profile.avatar_url,
+        },
+        template: { id: template.id, name: template.name },
+      },
+      status: 200,
+    };
+  } catch (err) {
+    return { data: { success: false, error: err.message || 'Failed to generate README' }, status: 502 };
   }
 }
 
@@ -1202,6 +1324,15 @@ export default {
         result = await handleGenerate(request, env);
       } else if (request.method === 'POST' && path === '/v1/ai/validate-key') {
         result = await handleValidateKey(request, env);
+      } else if (request.method === 'GET' && path === '/v1/readme/templates') {
+        result = handleReadmeTemplates();
+      } else if (request.method === 'POST' && path === '/v1/readme/fetch-profile') {
+        result = await handleReadmeFetchProfile(request, env);
+      } else if (request.method === 'POST' && path === '/v1/readme/generate') {
+        if (!rateLimit(`${ip}:readme`, 10, 60_000)) {
+          return json({ success: false, error: 'README generation rate limit exceeded. Try again in a minute.' }, 429, cors);
+        }
+        result = await handleReadmeGenerate(request, env);
       } else if (request.method === 'POST' && path === '/v1/jobs/search') {
         result = await handleJobsSearch(request, env);
       } else if (request.method === 'POST' && path === '/v1/jobs/track') {

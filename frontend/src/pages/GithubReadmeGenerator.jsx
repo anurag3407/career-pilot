@@ -15,7 +15,8 @@ import { getAuthHeaders } from '../services/api';
 import Navbar from '../components/Navbar';
 import toast from 'react-hot-toast';
 
-const API_BASE = import.meta.env.VITE_API_BASE || '/api';
+const GATEWAY_URL = (import.meta.env.VITE_AI_GATEWAY_URL || '/gateway/v1').replace(/\/$/, '');
+const README_API = `${GATEWAY_URL}/readme`;
 
 // ---------------------------------------------------------------------------
 // Templates
@@ -130,7 +131,7 @@ export default function GithubReadmeGenerator({ embedded = false }) {
     setError('');
     try {
       const headers = await getAuthHeaders();
-      const res = await fetch(`${API_BASE}/readme-generator/fetch-profile`, {
+      const res = await fetch(`${README_API}/fetch-profile`, {
         method: 'POST', headers,
         body: JSON.stringify({ username: username.trim() }),
       });
@@ -150,7 +151,7 @@ export default function GithubReadmeGenerator({ embedded = false }) {
     setError('');
     try {
       const headers = await getAuthHeaders();
-      const res = await fetch(`${API_BASE}/readme-generator/generate`, {
+      const res = await fetch(`${README_API}/generate`, {
         method: 'POST', headers,
         body: JSON.stringify({ username: username.trim(), templateId: selectedTemplate, customInstructions: customInstructions.trim() || undefined }),
       });
