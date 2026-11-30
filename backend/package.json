@@ -21,7 +21,7 @@
     "@google/generative-ai": "^0.21.0",
     "@supabase/supabase-js": "^2.119.0",
     "axe-core": "^4.11.4",
-    "axios": "^1.18.1",
+    "axios": "^1.21.1",
     "bcryptjs": "^2.4.3",
     "bullmq": "^5.66.4",
     "cheerio": "1.2.0",
