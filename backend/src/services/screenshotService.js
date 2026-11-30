@@ -3,6 +3,14 @@ import puppeteer from 'puppeteer';
 let browser = null;
 let browserPromise = null;
 
+// Puppeteer 25 removed Browser.isConnected() in favour of a `connected` property.
+function isBrowserConnected(instance) {
+  if (!instance) return false;
+  if (typeof instance.connected === 'boolean') return instance.connected;
+  if (typeof instance.isConnected === 'function') return instance.isConnected();
+  return true;
+}
+
 /**
  * Gets or initializes the shared Puppeteer browser instance.
  * Handles concurrent initialization requests without double-spawning processes
@@ -10,7 +18,7 @@ let browserPromise = null;
  */
 async function getBrowserInstance() {
   // If the browser is active and connected, return it
-  if (browser && browser.isConnected()) {
+  if (browser && isBrowserConnected(browser)) {
     return browser;
   }
 
@@ -18,7 +26,7 @@ async function getBrowserInstance() {
   if (browserPromise) {
     try {
       browser = await browserPromise;
-      if (browser.isConnected()) {
+      if (isBrowserConnected(browser)) {
         return browser;
       }
     } catch (err) {

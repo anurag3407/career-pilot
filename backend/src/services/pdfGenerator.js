@@ -5,6 +5,14 @@ import { generateStructuredData } from '../utils/structuredDataGenerator.js';
 let sharedBrowserInstance = null;
 let sharedBrowserPromise = null;
 
+// Puppeteer 25 removed Browser.isConnected() in favour of a `connected` property.
+function isBrowserConnected(browser) {
+  if (!browser) return false;
+  if (typeof browser.connected === 'boolean') return browser.connected;
+  if (typeof browser.isConnected === 'function') return browser.isConnected();
+  return true;
+}
+
 // Concurrency control for browser page generation
 const MAX_CONCURRENT_RENDERS = parseInt(process.env.MAX_CONCURRENT_PDF_RENDERS, 10) || 3;
 let activeRenders = 0;
@@ -34,7 +42,7 @@ function releaseRenderSlot() {
  * Automatically handles browser restarts on crashes or disconnections.
  */
 export async function getSharedBrowser() {
-  if (sharedBrowserInstance && sharedBrowserInstance.isConnected()) {
+  if (sharedBrowserInstance && isBrowserConnected(sharedBrowserInstance)) {
     return sharedBrowserInstance;
   }
 

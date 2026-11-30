@@ -48,7 +48,7 @@ export const startOutreachWorker = () => {
                 // 1. Scrape the website for basic info
                 let scrapedText = '';
                 try {
-                    const browser = await puppeteer.launch({ headless: 'new', args: ['--no-sandbox'] });
+                    const browser = await puppeteer.launch({ headless: true, args: ['--no-sandbox'] });
                     const page = await browser.newPage();
                     await page.goto(companyUrl, { waitUntil: 'domcontentloaded', timeout: 15000 });
                     scrapedText = await page.evaluate(() => document.body.innerText.substring(0, 5000));

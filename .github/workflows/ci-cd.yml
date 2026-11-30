@@ -35,10 +35,10 @@ jobs:
         working-directory: ./frontend
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: npm
@@ -60,7 +60,7 @@ jobs:
         run: npm run build
 
       - name: Upload SPA build
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: frontend-dist
           path: frontend/dist
@@ -70,7 +70,7 @@ jobs:
       # Only the files portfolioHtmlGenerator reads: standalone.html + assets/.
       # Keeps the backend artifact small (the full bundle embeds ~73 MB of previews).
       - name: Upload portfolio shell
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: portfolio-shell
           path: |
@@ -89,10 +89,10 @@ jobs:
         working-directory: ./backend
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: npm
@@ -101,7 +101,7 @@ jobs:
       # portfolioHtmlGenerator tests read frontend/dist-portfolio; reuse the
       # frontend job's build instead of rebuilding it here.
       - name: Restore portfolio shell
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: portfolio-shell
           path: frontend/dist-portfolio
@@ -124,10 +124,10 @@ jobs:
         working-directory: ./worker
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: npm
@@ -155,17 +155,17 @@ jobs:
       cancel-in-progress: false
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: npm
           cache-dependency-path: worker/package-lock.json
 
       - name: Download SPA build
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: frontend-dist
           path: frontend/dist

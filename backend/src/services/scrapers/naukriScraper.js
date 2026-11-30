@@ -11,7 +11,7 @@ import { BaseScraper } from './BaseScraper.js';
 export class NaukriScraper extends BaseScraper {
     /**
      * @param {Object} [options={}] - Scraper options overrides
-     * @param {boolean|'new'} [options.headless='new'] - Headless state
+     * @param {boolean} [options.headless=true] - Headless state
      * @param {boolean} [options.fetchFullDetails=false] - Whether to visit detail pages
      * @param {number} [options.maxFullDetails=5] - Cap on detailed pages to fetch per run
      * @param {string} [options.username=''] - Username to bypass login walls
@@ -49,7 +49,7 @@ export class NaukriScraper extends BaseScraper {
 
         // Launch browser with optional overrides
         const browser = await puppeteer.launch({
-            headless: this.options.headless ?? 'new',
+            headless: this.options.headless ?? true,
             args: launchArgs,
             ...this.options.launchConfig
         });

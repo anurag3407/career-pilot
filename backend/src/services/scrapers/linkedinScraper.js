@@ -26,7 +26,7 @@ import { BaseScraper } from './BaseScraper.js';
 export class LinkedInScraper extends BaseScraper {
     /**
      * @param {Object} [options={}] - Scraper configuration options
-     * @param {boolean|'new'} [options.headless='new'] - Puppeteer headless mode
+     * @param {boolean} [options.headless=true] - Puppeteer headless mode
      * @param {boolean} [options.fetchFullDetails=false] - Visit individual job pages for full description & skills
      * @param {number} [options.maxFullDetails=5] - Max detail pages to fetch per run (to avoid rate limits)
      * @param {number} [options.maxJobs=25] - Maximum job cards to extract per search run
@@ -103,7 +103,7 @@ export class LinkedInScraper extends BaseScraper {
         ];
 
         const browser = await puppeteer.launch({
-            headless: this.options.headless ?? 'new',
+            headless: this.options.headless ?? true,
             args: launchArgs,
             ...this.options.launchConfig,
         });
