@@ -1,3 +1,10 @@
+## [1.291.1](https://github.com/anurag3407/career-pilot/compare/v1.291.0...v1.291.1) (2026-11-30)
+
+
+### Bug Fixes
+
+* **readme:** serve README generator API from the deployed Worker gateway ([0e22664](https://github.com/anurag3407/career-pilot/commit/0e22664d7e5e6d4e3c0f4e697cf52aeadd372aea))
+
 # [1.291.0](https://github.com/anurag3407/career-pilot/compare/v1.290.0...v1.291.0) (2026-11-30)
 
 
