@@ -7,7 +7,8 @@ import {
   Briefcase, Gamepad2, Eye, Code2, BookOpen, Clock,
   Trash2, ChevronDown, Star, GitFork, MapPin, Building2,
   Users, ExternalLink, Zap, Info, X, History,
-  School, UserCheck, Bot, ShieldCheck, Smartphone, PenLine, Store
+  School, UserCheck, Bot, ShieldCheck, Smartphone, PenLine, Store,
+  Gauge, Braces, Table2, Package, PenTool, FlaskConical, Joystick, Tv
 } from 'lucide-react';
 import { useAIConfigStore } from '../stores/useAIConfigStore'
 import { getAuthHeaders } from '../services/api';
@@ -38,6 +39,14 @@ const TEMPLATES = [
   { id: 'manager', name: 'Engineering Manager', icon: Users, description: 'Teams, delivery, technical leadership.', color: 'from-amber-500 to-yellow-600', tag: null },
   { id: 'indie', name: 'Indie Hacker / Maker', icon: Store, description: 'Build in public, ship products, real numbers.', color: 'from-orange-500 to-rose-600', tag: 'New' },
   { id: 'writer', name: 'Writer / DevRel', icon: PenLine, description: 'Tutorials, talks, developer education.', color: 'from-cyan-500 to-sky-700', tag: null },
+  { id: 'dashboard', name: 'Live Stats Dashboard', icon: Gauge, description: 'Self-updating cards, activity, pinned work.', color: 'from-blue-500 to-cyan-600', tag: 'New' },
+  { id: 'codemode', name: 'Code Styled', icon: Braces, description: 'Profile written as TypeScript and YAML.', color: 'from-slate-600 to-gray-800', tag: 'New' },
+  { id: 'tabular', name: 'Tabular Minimal', icon: Table2, description: 'Everything in clean, scannable tables.', color: 'from-stone-500 to-neutral-700', tag: null },
+  { id: 'maintainer', name: 'OSS Maintainer', icon: Package, description: 'Maintained repos, contributor wall, sponsors.', color: 'from-green-500 to-lime-700', tag: 'New' },
+  { id: 'designer', name: 'Designer / Design Engineer', icon: PenTool, description: 'Design systems, craft, shipped interfaces.', color: 'from-pink-500 to-rose-700', tag: null },
+  { id: 'qa', name: 'QA / SDET', icon: FlaskConical, description: 'Test strategy, automation, CI reliability.', color: 'from-lime-500 to-green-700', tag: null },
+  { id: 'gamedev', name: 'Game Developer', icon: Joystick, description: 'Unity, Unreal, Godot, jams, devlogs.', color: 'from-orange-500 to-amber-700', tag: null },
+  { id: 'retro', name: 'Retro / Pixel', icon: Tv, description: '8-bit aesthetic, pixel fonts, arcade energy.', color: 'from-emerald-500 to-green-800', tag: null },
 ];
 
 // ---------------------------------------------------------------------------

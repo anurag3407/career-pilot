@@ -41,7 +41,10 @@ describe('README generator templates', () => {
 
   test('career-focused templates are available', () => {
     const ids = new Set(templateList.map((template) => template.id));
-    for (const id of ['student', 'jobseeker', 'aiengineer', 'security', 'mobile', 'manager', 'indie', 'writer']) {
+    for (const id of [
+      'student', 'jobseeker', 'aiengineer', 'security', 'mobile', 'manager', 'indie', 'writer',
+      'dashboard', 'codemode', 'tabular', 'maintainer', 'designer', 'qa', 'gamedev', 'retro',
+    ]) {
       assert.ok(ids.has(id), `missing template: ${id}`);
     }
   });

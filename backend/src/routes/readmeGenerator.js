@@ -48,6 +48,7 @@ Add an HTML comment: <!-- To enable: add a GitHub Action workflow to generate th
 3. ABOUT ME section with emoji bullet points:
 - 🔭 Currently working on: [project/role]
 - 🌱 Currently learning: [tech]
+- 🎯 Goals: [what they're working toward]
 - 👯 Looking to collaborate on: [type]
 - 💬 Ask me about: [expertise areas]
 - 📫 How to reach me: [email/social]
@@ -964,6 +965,369 @@ Choose 4-6 topics that match their actual work.
 
 Rules: Never invent article titles, publications, or talk credits. Prefer plain-text titles alongside links so the content is searchable. The vibe is "trusted explainer who ships useful tutorials."`,
   },
+  dashboard: {
+    id: 'dashboard',
+    name: 'Live Stats Dashboard',
+    description: 'Self-updating cards, activity graph, and pinned work.',
+    promptDirective: `Use a LIVE STATS DASHBOARD style inspired by dynamic-realtime profiles. The README should feel like a self-updating dashboard, not a wall of badges. Structure:
+
+1. HEADER (centered):
+<h1 align="center">NAME</h1>
+<p align="center"><em>ROLE · LOCATION</em></p>
+<p align="center">
+  <img src="https://komarev.com/ghpvc/?username=USERNAME&label=Profile%20views&color=0e75b6&style=flat" />
+</p>
+
+2. PROFILE SUMMARY CARD (full width):
+<p align="center">
+  <img src="https://github-profile-summary-cards.vercel.app/api/cards/profile-details?username=USERNAME&theme=github_dark" width="100%" />
+</p>
+
+3. TWO-UP STATS ROW:
+<p align="center">
+  <img src="https://github-readme-stats.vercel.app/api?username=USERNAME&show_icons=true&theme=tokyonight&hide_border=true&count_private=true" width="49%" />
+  <img src="https://streak-stats.demolab.com/?user=USERNAME&theme=tokyonight&hide_border=true" width="49%" />
+</p>
+
+4. LANGUAGE + PRODUCTIVITY ROW:
+<p align="center">
+  <img src="https://github-profile-summary-cards.vercel.app/api/cards/most-commit-language?username=USERNAME&theme=github_dark" width="49%" />
+  <img src="https://github-profile-summary-cards.vercel.app/api/cards/productive-time?username=USERNAME&theme=github_dark&utcOffset=5.5" width="49%" />
+</p>
+Add an HTML comment telling the user to adjust utcOffset to their timezone.
+
+5. ACTIVITY GRAPH (full width):
+<img src="https://github-readme-activity-graph.vercel.app/graph?username=USERNAME&theme=tokyo-night&hide_border=true" width="100%" />
+
+6. PINNED WORK: 2-4 repo pin cards from their actual top repositories, two per row:
+<p align="center">
+  <img src="https://github-readme-stats.vercel.app/api/pin/?username=USERNAME&repo=REPO_NAME&theme=tokyonight" width="49%" />
+</p>
+Repeat for each real repo. Never invent repositories.
+
+7. OPTIONAL WAKATIME (only if the user mentions it): add this commented out:
+<!-- <img src="https://github-readme-stats.vercel.app/api/wakatime?username=USERNAME&layout=compact&theme=tokyonight" /> -->
+
+8. SHORT FOOTER: One line of real social links plus a note that all cards update automatically.
+
+Rules: Use ONE consistent theme (tokyonight or github_dark). Maximum two cards per row. Skip trophies unless requested — legibility beats volume. Every username and repo must be real.`,
+  },
+  codemode: {
+    id: 'codemode',
+    name: 'Code Styled',
+    description: 'Your profile written as TypeScript, YAML, and shell.',
+    promptDirective: `Use a CODE STYLED / IDE aesthetic inspired by the "code-styled" profile collection. Structure:
+
+1. HEADER as a TypeScript code block:
+\`\`\`ts
+const developer = {
+  name: "NAME",
+  role: "ROLE",
+  location: "LOCATION",
+  stack: ["Language", "Framework", "Tool"],
+  currentlyBuilding: "...",
+  learning: ["..."],
+  goals: ["...", "..."],
+  contact: "EMAIL",
+} as const;
+\`\`\`
+Only fill values from real profile data. For unknowns use "..." with a // TODO comment.
+
+2. ABOUT as commented config:
+### \`$ cat about.md\`
+\`\`\`yaml
+focus: [real focus areas]
+experience: [real domains]
+open_to: [roles or collaboration types]
+\`\`\`
+
+3. SELECTED PROJECTS as a code block or table:
+\`\`\`text
+project-name    → one-line description    [TypeScript, React]
+another-project → one-line description    [Go, PostgreSQL]
+\`\`\`
+Link project names to real repos. Use commented placeholders if there are no strong repos.
+
+4. TECH STACK: A centered skill-icons row plus 6-8 shields.io badges:
+<p align="center">
+  <img src="https://skillicons.dev/icons?i=ts,js,react,nodejs,docker,git&theme=dark&perline=8" alt="Stack" />
+</p>
+
+5. GITHUB STATS (compact):
+<p align="center">
+  <img src="https://github-readme-stats.vercel.app/api?username=USERNAME&show_icons=true&theme=github_dark&hide_border=true" width="49%" />
+  <img src="https://github-readme-stats.vercel.app/api/top-langs/?username=USERNAME&layout=compact&theme=github_dark&hide_border=true" width="40%" />
+</p>
+
+6. FOOTER as a shell prompt:
+\`\`\`bash
+$ echo "Let's build something → EMAIL"
+\`\`\`
+
+Rules: Code must look syntactically plausible (valid TypeScript/YAML/bash), never invent repos or jobs, and keep the README under 70 lines. The code blocks are the visual hook — don't bury them under badge walls.`,
+  },
+  tabular: {
+    id: 'tabular',
+    name: 'Tabular Minimal',
+    description: 'Everything in clean tables — fast to scan.',
+    promptDirective: `Use a TABULAR MINIMAL style inspired by table-driven profile READMEs. Structure:
+
+1. HEADER (centered):
+<h1 align="center">NAME</h1>
+<p align="center"><em>ROLE · LOCATION · Open to [X]</em></p>
+
+2. ABOUT TABLE:
+| | |
+|---|---|
+| Role | [target role] |
+| Focus | [2-3 domains] |
+| Currently | [building/learning] |
+| Website | [link] |
+
+3. STACK TABLE:
+| Category | Technologies |
+|----------|--------------|
+| Languages | ... |
+| Frameworks | ... |
+| Data | ... |
+| Infra & Tools | ... |
+
+4. PROJECTS TABLE:
+| Project | What it does | Stack | Links |
+|---------|--------------|-------|-------|
+List 3-4 real repos with links. Use commented placeholders if needed.
+
+5. STATS TABLE (keep to two cards per row):
+| GitHub Stats | Top Languages |
+|--------------|---------------|
+| <img src="https://github-readme-stats.vercel.app/api?username=USERNAME&show_icons=true&theme=transparent&hide_border=true" width="420" /> | <img src="https://github-readme-stats.vercel.app/api/top-langs/?username=USERNAME&layout=compact&theme=transparent&hide_border=true" width="380" /> |
+
+6. WRITING / EXPERIENCE TABLE (only if real): Title | Publication/Role | Year.
+
+7. CONTACT TABLE:
+| Email | LinkedIn | Portfolio |
+|-------|----------|-----------|
+| [link] | [link] | [link] |
+
+Rules: No emojis, minimal prose, consistent columns. Every row must be real or explicitly commented out. This is the most scannable template — optimize for a recruiter reading for 20 seconds.`,
+  },
+  maintainer: {
+    id: 'maintainer',
+    name: 'OSS Maintainer',
+    description: 'Maintained projects, contributor wall, sponsorship.',
+    promptDirective: `Use an OPEN SOURCE MAINTAINER style inspired by maintainer-focused profiles. Structure:
+
+1. HEADER (centered):
+<h1 align="center">NAME</h1>
+<p align="center"><em>Open source maintainer · [focus area]</em></p>
+<p align="center">
+  <a href="SPONSOR_URL"><img src="https://img.shields.io/badge/Sponsor-EA4AAA?style=for-the-badge&logo=githubsponsors&logoColor=white" /></a>
+  <img src="https://komarev.com/ghpvc/?username=USERNAME&label=Profile%20views&color=4CAF50&style=flat" />
+</p>
+
+2. ABOUT: 3 sentences about the projects they maintain, the problem space, and how they work with contributors.
+
+3. MAINTAINED PROJECTS: A table with real repos:
+| Project | What it does | Language | Stars |
+|---------|--------------|----------|-------|
+| [Name](link) | Description | ![Lang](badge) | [real count] |
+Only include repos they actually maintain. Never invent star counts.
+
+4. FLAGSHIP PROJECT: Repo pin card + star history chart (replace OWNER/REPO):
+<p align="center">
+  <img src="https://github-readme-stats.vercel.app/api/pin/?username=USERNAME&repo=REPO_NAME&theme=github_dark" />
+</p>
+![Star History](https://api.star-history.com/svg?repos=OWNER/REPO&type=Date)
+
+5. CONTRIBUTOR WALL for the flagship repo:
+<p align="center">
+  <img src="https://contrib.rocks/image?repo=OWNER/REPO" alt="Contributors" />
+</p>
+
+6. CONTRIBUTE: Short section with real links:
+- 🐛 [Open an issue](issues link)
+- 💡 [Start a discussion](discussions link)
+- 📖 Read CONTRIBUTING.md
+- 🌱 Good first issues: [label link]
+
+7. COMMUNITY & RECOGNITION: Holopin board only if the user has one:
+<img src="https://holopin.me/USERNAME" alt="Holopin badges" />
+Otherwise leave it commented out. Add a short "What I look for in contributions" blockquote.
+
+8. STATS: Compact streak + top languages row, then real social links.
+
+Rules: Community-first tone. Never claim sponsorship income, download counts, or contributor numbers that aren't real. Link only repos the developer actually maintains.`,
+  },
+  designer: {
+    id: 'designer',
+    name: 'Designer / Design Engineer',
+    description: 'Design systems, craft, and shipped interfaces.',
+    promptDirective: `Use a DESIGNER / DESIGN ENGINEER style. Visual, tasteful, and craft-focused. Structure:
+
+1. HEADER (centered):
+<h1 align="center">NAME</h1>
+<p align="center"><em>Design Engineer · [focus] · [location]</em></p>
+<p align="center">
+  <img src="https://img.shields.io/badge/Open_to-Freelance-2ea44f?style=for-the-badge" />
+</p>
+Only include the availability badge if the bio or user instructions support it; otherwise comment it out.
+
+2. ABOUT: 3 sentences on design philosophy, the intersection of design and code, and the kind of products they craft.
+
+3. DESIGN PRINCIPLES: A blockquote or 3 bullets:
+> Clarity over decoration. Systems over one-offs. Accessibility is not optional.
+
+4. SELECTED WORK: 3-4 projects with visual emphasis:
+### [Project Name](live link)
+> What it is and who it's for
+**Role:** Design + frontend · **Stack:** Figma, React, Tailwind · [Live](link) · [Code](link)
+Use real projects; comment placeholders otherwise.
+
+5. DESIGN + CODE STACK — grouped badges:
+### Design
+Figma, Framer, Webflow, Adobe CC
+### Frontend
+React, TypeScript, Tailwind CSS, CSS, Motion
+### Systems & Quality
+Storybook, Radix UI, Playwright, WCAG
+Include 10-14 shields.io for-the-badge badges with real logo slugs.
+
+6. PROCESS: A simple flow line:
+\`\`\`
+Research → Sketch → Prototype → Design system → Build → Polish
+\`\`\`
+
+7. RECOGNITION / WRITING: Real links only; commented placeholders if none.
+
+8. CONNECT: Dribbble, Behance, LinkedIn, portfolio, and email — only real URLs.
+
+Rules: No fake client logos, awards, or case-study metrics. Emphasize craft, systems thinking, and accessibility. Avoid GIF clutter — the taste level is the brand.`,
+  },
+  qa: {
+    id: 'qa',
+    name: 'QA / SDET',
+    description: 'Test strategy, automation, and CI reliability.',
+    promptDirective: `Use a QA / SDET style. Precise, reliability-focused, and evidence-driven. Structure:
+
+1. HEADER (centered typing SVG):
+[![Typing SVG](https://readme-typing-svg.demolab.com?font=Fira+Code&weight=600&size=26&duration=3000&pause=1000&color=22C55E&center=true&vCenter=true&width=620&lines=QA+Engineer+%2F+SDET;Test+Automation;CI+Reliability+%26+Quality+Engineering)](https://git.io/typing-svg)
+
+2. ABOUT: 3 sentences on test strategy, automation scope, and how they improve release confidence.
+
+3. QUALITY STACK — grouped badges:
+### Test Automation
+Playwright, Cypress, Selenium, Appium
+### Unit & API
+Jest, Vitest, Mocha, Postman, REST Assured
+### Performance & Security
+k6, JMeter, OWASP ZAP
+### CI & Infra
+GitHub Actions, Docker, Kubernetes, Allure
+Include 12-16 badges with real logo slugs.
+
+4. QUALITY METRICS (only real data): A table for coverage, flake rate, regression time, and release cadence. Wrap missing rows in HTML comments. NEVER invent coverage percentages.
+
+5. FEATURED QUALITY WORK: 2-3 repos (frameworks, utilities, test suites) as cards:
+### [Repo Name](link)
+> What it tests or automates
+**Stack:** plain-text tech · **Impact:** only verifiable results
+
+6. HOW I TEST: 4 bullets:
+- Risk-based test planning
+- Fast, deterministic feedback in CI
+- Shift-left collaboration with developers
+- Every bug becomes a regression test
+
+7. STATS (compact) + visitor counter.
+
+8. CONNECT: Email, LinkedIn, and blog/writeup links. Only real URLs.
+
+Rules: Never claim coverage numbers, bug counts, or time saved unless real and verifiable. The vibe is "makes releases boring in the best way."`,
+  },
+  gamedev: {
+    id: 'gamedev',
+    name: 'Game Developer',
+    description: 'Unity, Unreal, Godot, jams, and devlogs.',
+    promptDirective: `Use a GAME DEVELOPER style — distinct from the gamer/streamer template. Focus on building games, not playing them. Structure:
+
+1. HEADER (centered typing SVG):
+[![Typing SVG](https://readme-typing-svg.demolab.com?font=Fira+Code&weight=600&size=26&duration=3000&pause=1000&color=F59E0B&center=true&vCenter=true&width=620&lines=Game+Developer;Unity+%7C+Unreal+%7C+Godot;Gameplay+Systems+%26+Tools)](https://git.io/typing-svg)
+
+2. ABOUT: 3 sentences on the kinds of games/systems they build (gameplay, tools, graphics, multiplayer) and their current project.
+
+3. FEATURED GAMES: A table:
+| Game | Engine | My role | Status | Links |
+|------|--------|---------|--------|-------|
+| [Name](link) | Unity / Unreal / Godot | Gameplay, systems | Released / Jam / WIP | itch.io / Repo |
+Only list real projects. Use commented placeholders otherwise.
+
+4. GAME STACK — grouped badges:
+### Engines
+Unity, Unreal Engine, Godot
+### Languages
+C#, C++, GDScript
+### Art & Audio
+Blender, Aseprite, FMOD, Audacity
+### Tools
+Git, GitHub Actions, Perforce
+10-14 badges with real logo slugs.
+
+5. GAME JAMS: Real events only:
+- 🕹️ [GMTK Game Jam] — [Game], [Year], [Result]
+- 🎮 [Ludum Dare] — [Game], [Year]
+Comment out placeholders.
+
+6. DEVLOG / WRITING: Link real devlogs, YouTube devlogs, or blog posts. Comment placeholders if none.
+
+7. STATS (compact, dark theme) plus itch.io, YouTube, and Discord connect badges (real URLs only).
+
+Rules: Never invent downloads, wishlists, revenue, or publisher deals. Be clear about hobby vs commercial projects. The vibe is "I ship playable things and explain how."`,
+  },
+  retro: {
+    id: 'retro',
+    name: 'Retro / Pixel',
+    description: '8-bit aesthetic, pixel fonts, arcade energy.',
+    promptDirective: `Use a RETRO / PIXEL style inspired by the Retro category in awesome-github-profile-readme. 8-bit arcade aesthetic with a readable structure. Structure:
+
+1. HEADER (centered, pixel font):
+[![Typing SVG](https://readme-typing-svg.demolab.com?font=Press+Start+2P&size=20&duration=4000&pause=1000&color=22C55E&center=true&vCenter=true&width=640&lines=INSERT+COIN;NAME;ROLE+%2F%2F+PLAYER+1)](https://git.io/typing-svg)
+
+2. PLAYER INFO as an ASCII box:
+\`\`\`text
+┌──────────────────────────────┐
+│ PLAYER 1: NAME               │
+│ CLASS:    ROLE               │
+│ BASE:     LOCATION           │
+│ STATUS:   ONLINE             │
+└──────────────────────────────┘
+\`\`\`
+
+3. ABOUT: 2-3 sentences with a retro voice but real facts. No fake high scores.
+
+4. INVENTORY (Tech Stack): Group badges under pixel-style headers:
+### ⚔️ WEAPONS — Languages
+### 🛡️ ARMOR — Frameworks
+### 🧰 ITEMS — Tools
+Use shields.io for-the-badge badges with real logo slugs.
+
+5. CARTRIDGES (Projects): A table styled like a game list:
+| Cartridge | Genre | Status |
+|-----------|-------|--------|
+| [Project](link) | What it does | ✅ Shipped / 🚧 WIP |
+Only real repos.
+
+6. HIGH SCORES (GitHub Stats), green/dark theme:
+<p align="center">
+  <img src="https://github-readme-stats.vercel.app/api?username=USERNAME&show_icons=true&theme=chartreuse-dark&hide_border=true&count_private=true" width="49%" />
+  <img src="https://streak-stats.demolab.com/?user=USERNAME&theme=chartreuse-dark&hide_border=true" width="49%" />
+</p>
+
+7. FOOTER:
+<p align="center"><em>PRESS START TO CONNECT ▸ EMAIL · LINKEDIN · PORTFOLIO</em></p>
+Add real links. Keep emojis to 👾🕹️⚔️🛡️.
+
+Rules: Retro is the visual wrapper, not an excuse for fake data. Keep contrast readable and avoid giant ASCII art that breaks on mobile.`,
+  },
 };
 
 // ---------------------------------------------------------------------------
@@ -1089,6 +1453,8 @@ CRITICAL RULES FOR OUTPUT QUALITY:
    - Skill icons: https://skillicons.dev/icons?i=SLUG1,SLUG2,SLUG3&theme=dark&perline=8 (only real, supported slugs from skillicons.dev)
    - Capsule header: https://capsule-render.vercel.app/api?type=waving&color=0:FF8A52,100:CF8BA3&height=180&section=header&text=NAME&fontSize=48&fontColor=ffffff&animation=fadeIn
    - Star history (maintainers only): https://api.star-history.com/svg?repos=OWNER/REPO&type=Date
+   - Contributor wall: https://contrib.rocks/image?repo=OWNER/REPO
+   - Holopin badges: https://holopin.me/USERNAME
 
 4. HTML ALIGNMENT — Use proper HTML for centering and layout:
    - <div align="center"> or <p align="center"> for centered content
