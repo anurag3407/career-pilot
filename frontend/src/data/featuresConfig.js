@@ -560,7 +560,7 @@ export const FEATURES = [
     primaryAction: { label: 'Open Generator', to: '/readme-generator/generate' },
     seo: {
       title: 'GitHub README Generator — CareerPilot',
-      description: 'Generate a stunning GitHub profile README.md with AI. Choose from 10 templates, auto-fetch your repos and stats.',
+      description: 'Generate a stunning GitHub profile README.md with AI. Choose from 18 templates, auto-fetch your repos and stats.',
       keywords: 'github readme generator, profile readme, github profile',
       canonical: 'https://careerpilot.app/readme-generator',
     },
@@ -571,14 +571,14 @@ export const FEATURES = [
       description: 'Generate a stunning profile README in seconds. Pick a template, paste your URL, and let AI do the rest.',
       primaryCta: { text: 'Generate my README', to: '/readme-generator/generate' },
       secondaryCta: { text: 'See templates', href: '#demo' },
-      stats: [{ value: '10', label: 'Templates' }, { value: '30s', label: 'Generation time' }],
+      stats: [{ value: '18', label: 'Templates' }, { value: '30s', label: 'Generation time' }],
     },
     showcase: {
       subheading: 'Focused capabilities available inside the current product.',
       heading: 'Stand out on GitHub',
       features: [
         { icon: 'Github', title: 'Auto-fetch data', description: 'Pulls your repos, languages, and stats.' },
-        { icon: 'Layout', title: '10 templates', description: 'Minimal, developer, creative, academic, and more.' },
+        { icon: 'Layout', title: '18 templates', description: 'Minimal, developer, student, open-to-work, and more.' },
         { icon: 'Sparkles', title: 'AI-powered', description: 'Crafts compelling copy from your data.' },
         { icon: 'Download', title: 'Copy & publish', description: 'Copy the generated markdown with setup instructions.' },
       ],
@@ -586,7 +586,7 @@ export const FEATURES = [
     video: { heading: 'Generate a README', subheading: 'See how repository details become structured documentation.', videoUrl: '', caption: 'Interactive product preview with sample data.' },
     howItWorks: { subheading: 'A short, guided workflow with clear next steps.', title: '3 steps to a killer profile', steps: [
       { number: 1, title: 'Paste your URL', description: 'Enter your GitHub username or profile link.', illustration: null },
-      { number: 2, title: 'Pick a template', description: 'Choose from 10 professionally designed styles.', illustration: null },
+      { number: 2, title: 'Pick a template', description: 'Choose from 18 professionally designed styles.', illustration: null },
       { number: 3, title: 'Copy & publish', description: 'Download or copy your README, then follow the GitHub setup steps.', illustration: null },
     ] },
     testimonials: { heading: 'A faster way to draft your profile', items: [

@@ -8,7 +8,7 @@ const router = express.Router();
 // ---------------------------------------------------------------------------
 // README Templates — detailed prompt directives based on top GitHub profiles
 // ---------------------------------------------------------------------------
-const TEMPLATES = {
+export const TEMPLATES = {
   minimal: {
     id: 'minimal',
     name: 'Minimal Clean',
@@ -67,7 +67,7 @@ Group their actual top languages into appropriate categories. Include 12-18 badg
 5. GITHUB STATS DASHBOARD (centered, side by side using HTML table or <p> with two <img> tags):
 <p align="center">
   <img src="https://github-readme-stats.vercel.app/api?username=USERNAME&show_icons=true&theme=radical&count_private=true" width="49%" />
-  <img src="https://github-readme-streak-stats.herokuapp.com/?user=USERNAME&theme=radical" width="49%" />
+  <img src="https://streak-stats.demolab.com/?user=USERNAME&theme=radical" width="49%" />
 </p>
 <p align="center">
   <img src="https://github-readme-stats.vercel.app/api/top-langs/?username=USERNAME&layout=compact&theme=radical" width="40%" />
@@ -113,7 +113,7 @@ Followed by a centered GIF or animated divider:
 6. STATS with a fun theme:
 <p align="center">
   <img src="https://github-readme-stats.vercel.app/api?username=USERNAME&show_icons=true&theme=synthwave&count_private=true" width="49%" />
-  <img src="https://github-readme-streak-stats.herokuapp.com/?user=USERNAME&theme=synthwave" width="49%" />
+  <img src="https://streak-stats.demolab.com/?user=USERNAME&theme=synthwave" width="49%" />
 </p>
 
 7. LET'S CONNECT: Centered social badges with real URLs:
@@ -228,7 +228,7 @@ If no data, create 2-3 placeholder entries with HTML comments.
 7. STATS:
 <p align="center">
   <img src="https://github-readme-stats.vercel.app/api?username=USERNAME&show_icons=true&theme=dark&count_private=true" width="49%" />
-  <img src="https://github-readme-streak-stats.herokuapp.com/?user=USERNAME&theme=dark" width="49%" />
+  <img src="https://streak-stats.demolab.com/?user=USERNAME&theme=dark" width="49%" />
 </p>
 
 8. CTA:
@@ -298,7 +298,7 @@ For top repos: name, one-line description, tech badges, star count.
 7. STATS (dark theme):
 <p align="center">
   <img src="https://github-readme-stats.vercel.app/api?username=USERNAME&show_icons=true&theme=dark&count_private=true" width="49%" />
-  <img src="https://github-readme-streak-stats.herokuapp.com/?user=USERNAME&theme=dark" width="49%" />
+  <img src="https://streak-stats.demolab.com/?user=USERNAME&theme=dark" width="49%" />
 </p>
 
 8. STATUS FOOTER:
@@ -416,7 +416,7 @@ List their top 4-5 repos.
 6. STATS DASHBOARD (full width):
 <p align="center">
   <img src="https://github-readme-stats.vercel.app/api?username=USERNAME&show_icons=true&theme=merko&count_private=true" width="49%" />
-  <img src="https://github-readme-streak-stats.herokuapp.com/?user=USERNAME&theme=merko" width="49%" />
+  <img src="https://streak-stats.demolab.com/?user=USERNAME&theme=merko" width="49%" />
 </p>
 <p align="center">
   <img src="https://github-profile-trophy.vercel.app/?username=USERNAME&theme=flat&column=7&margin-w=8" />
@@ -553,7 +553,7 @@ Use 💼✨🏆 emojis sparingly. Tone: professional, confident, approachable. F
 6. STATS (use a fun theme):
 <p align="center">
   <img src="https://github-readme-stats.vercel.app/api?username=USERNAME&show_icons=true&theme=dracula&count_private=true" width="49%" />
-  <img src="https://github-readme-streak-stats.herokuapp.com/?user=USERNAME&theme=dracula" width="49%" />
+  <img src="https://streak-stats.demolab.com/?user=USERNAME&theme=dracula" width="49%" />
 </p>
 
 7. NOW PLAYING:
@@ -575,6 +575,394 @@ Use 💼✨🏆 emojis sparingly. Tone: professional, confident, approachable. F
 <p align="center"><em>GG WP! Thanks for visiting my profile 🕹️</em></p>
 
 Use 🎮🕹️⚡🏆🗡️ emojis liberally. Make it feel like a game UI. High energy, fun, nerdy.`,
+  },
+  student: {
+    id: 'student',
+    name: 'Student / Early Career',
+    description: 'Coursework, internships, and first open-source wins.',
+    promptDirective: `Use a STUDENT / EARLY CAREER style. Honest, curious, and growth-focused. Structure:
+
+1. HEADER (centered typing SVG):
+[![Typing SVG](https://readme-typing-svg.demolab.com?font=Fira+Code&weight=500&size=24&pause=1000&color=58A6FF&center=true&vCenter=true&width=520&lines=Hi%2C+I%27m+NAME;CS+Student+%40+UNIVERSITY;Learning+full-stack+development)](https://git.io/typing-svg)
+Use their real school/major if available, otherwise keep a generic "Student" line with an HTML comment to customize.
+
+2. ABOUT ME: 2-3 sentences. Year of study, major, current learning focus, and what kind of internship/co-op they want next. No inflated senior titles.
+
+3. CURRENTLY LEARNING: A short checklist using real languages/tools from their profile:
+- 🌱 Learning: [tech]
+- 🧪 Building with: [tech]
+- 📚 Reading: [topic]
+Use HTML comments for anything not in the data.
+
+4. CAMPUS & COURSEWORK PROJECTS: A clean table or cards built from their actual top repos:
+| Project | What it does | Stack |
+|---------|--------------|-------|
+Link project names to repo URLs. If there are no strong repos, use 2-3 placeholder rows with <!-- Replace with your coursework project --> comments.
+
+5. HACKATHONS & FIRST CONTRIBUTIONS: Bullet list with placeholders only:
+- 🏆 [Hackathon Name] — [Project], [Result]
+- 🤝 First merged PR: [Project](link)
+- 🌟 [Open-source contribution]
+Add: <!-- Replace with your real hackathons and contributions -->
+
+6. SKILLS: A centered skill-icons row plus up to 6 shields.io badges for their real languages:
+<p align="center">
+  <img src="https://skillicons.dev/icons?i=python,js,react,nodejs,git&theme=dark&perline=8" alt="Skills" />
+</p>
+Only use icon slugs that exist on skillicons.dev. No fake proficiency percentages.
+
+7. GITHUB STATS (compact, centered):
+<p align="center">
+  <img src="https://github-readme-stats.vercel.app/api?username=USERNAME&show_icons=true&theme=transparent&hide_border=true&count_private=true" width="49%" />
+  <img src="https://github-readme-stats.vercel.app/api/top-langs/?username=USERNAME&layout=compact&theme=transparent&hide_border=true" width="40%" />
+</p>
+
+8. LET'S CONNECT: Centered badges for email, LinkedIn, and a green "Open to Internships" badge:
+<p align="center">
+  <img src="https://img.shields.io/badge/Open%20to-Internships-2ea44f?style=for-the-badge" />
+  <a href="mailto:EMAIL"><img src="https://img.shields.io/badge/Email-D14836?style=for-the-badge&logo=gmail&logoColor=white" /></a>
+  <a href="LINKEDIN_URL"><img src="https://img.shields.io/badge/LinkedIn-0077B5?style=for-the-badge&logo=linkedin&logoColor=white" /></a>
+</p>
+
+Rules: Keep the tone humble and specific. Never invent publications, awards, or years of experience. Prioritize real repo links over generic claims.`,
+  },
+  jobseeker: {
+    id: 'jobseeker',
+    name: 'Open to Work',
+    description: 'Recruiter-ready, impact-first, ATS-friendly layout.',
+    promptDirective: `Use an OPEN TO WORK / JOB SEEKER style. Professional, scannable, and recruiter-friendly. Structure:
+
+1. HEADER (centered):
+<h1 align="center">NAME</h1>
+<p align="center"><strong>TARGET_ROLE · Open to opportunities</strong></p>
+<p align="center">
+  <img src="https://img.shields.io/badge/Open%20to_Work-brightgreen?style=for-the-badge&logo=github" />
+  <img src="https://img.shields.io/badge/Remote-Full--time%20%7C%20Contract-0052CC?style=for-the-badge" />
+  <img src="https://img.shields.io/badge/LOCATION-City%2C%20Country-8b949e?style=for-the-badge" />
+</p>
+Use their actual location and only badges that match the profile data. Add an HTML comment for anything the user must fill in.
+
+2. PROFESSIONAL SUMMARY: 3 tight sentences. Target role, domains, strongest technologies, and one real measurable win if the profile/repo data supports it. No buzzword lists.
+
+3. CORE SKILLS (keyword-rich for ATS):
+| Category | Skills |
+|----------|--------|
+| Languages | ... |
+| Frameworks & Libraries | ... |
+| Data & Storage | ... |
+| Cloud & Tooling | ... |
+Use honest labels — no invented percentages or "expert" claims. Keep the keywords as plain text, not only badges.
+
+4. FEATURED PROJECTS: Their best 3 repos as cards. For each include a repo pin card and 3 short bullets:
+### [Project Name](repo link)
+- Problem: what it solves
+- Built: what they implemented
+- Stack: plain-text tech names
+<p align="center">
+  <img src="https://github-readme-stats.vercel.app/api/pin/?username=USERNAME&repo=REPO_NAME&theme=default" />
+</p>
+Only use real repositories and real star counts.
+
+5. EXPERIENCE: Reverse-chronological timeline only from real profile/bio data:
+- **Year-Year** — Role @ Company — [one-line impact]
+If no experience is available, add a placeholder block with <!-- Replace with your experience --> rather than inventing jobs.
+
+6. EDUCATION & CERTIFICATIONS: A compact table or bullet list. Placeholders must be commented out unless real data exists.
+
+7. WHAT I'M LOOKING FOR: 3-4 bullets covering role type, team size/stage, remote/hybrid, and domains of interest. Keep it specific and human.
+
+8. CONTACT: Centered CTA badges:
+<p align="center">
+  <a href="mailto:EMAIL"><img src="https://img.shields.io/badge/Email_Me-D14836?style=for-the-badge&logo=gmail&logoColor=white" /></a>
+  <a href="LINKEDIN_URL"><img src="https://img.shields.io/badge/LinkedIn-0077B5?style=for-the-badge&logo=linkedin&logoColor=white" /></a>
+  <a href="RESUME_URL"><img src="https://img.shields.io/badge/Resume-PDF-d73a4a?style=for-the-badge&logo=adobeacrobatreader&logoColor=white" /></a>
+  <a href="PORTFOLIO_URL"><img src="https://img.shields.io/badge/Portfolio-000000?style=for-the-badge&logo=vercel&logoColor=white" /></a>
+</p>
+
+Rules: Prioritize plain-text headings and skill keywords so recruiters and ATS search can find them. Use emojis sparingly (0-3 total). Never fabricate employers, degrees, certifications, or metrics. The vibe is "ready to interview, easy to evaluate."`,
+  },
+  aiengineer: {
+    id: 'aiengineer',
+    name: 'AI / LLM Engineer',
+    description: 'Agents, RAG pipelines, evals, and model demos.',
+    promptDirective: `Use an AI / LLM ENGINEER style. Technical, evidence-driven, and current. Structure:
+
+1. HEADER (centered typing SVG):
+[![Typing SVG](https://readme-typing-svg.demolab.com?font=Fira+Code&weight=600&size=26&duration=3000&pause=1000&color=7C3AED&center=true&vCenter=true&width=620&lines=AI+Engineer;Building+LLM-powered+products;RAG+%7C+Agents+%7C+Evals)](https://git.io/typing-svg)
+
+2. ABOUT: 3 sentences on what they build with models — e.g., agent workflows, retrieval systems, evaluation harnesses, inference optimization. Mention their real stack and domain when available.
+
+3. FEATURED AI PROJECTS: 2-4 cards from actual repos:
+### [Project Name](repo link)
+> One-line description
+- **Problem:** [what it solves]
+- **Architecture:** [LLM + retrieval + orchestration]
+- **Result:** only real, verifiable outcomes
+Add a repo pin card for the flagship project:
+<p align="center">
+  <img src="https://github-readme-stats.vercel.app/api/pin/?username=USERNAME&repo=REPO_NAME&theme=tokyonight" />
+</p>
+
+4. AI STACK — grouped with shields.io for-the-badge badges using real logo slugs where they exist:
+### Languages & Core
+Python, TypeScript, SQL
+### Model & ML Frameworks
+PyTorch, TensorFlow, Hugging Face, scikit-learn
+### LLM App Layer
+LangChain, LlamaIndex, FastAPI, OpenAI-compatible APIs
+### Retrieval & Storage
+pgvector, Pinecone, Weaviate, Redis, PostgreSQL
+### Infra & Ops
+Docker, Kubernetes, AWS, Modal, GitHub Actions
+For tools without a simple-icons slug, omit the logo parameter rather than inventing one. Include 12-18 badges.
+
+5. HOW I BUILD WITH LLMs: A short blockquote or list with 3 principles, e.g.:
+> Evals before demos. Guardrails before scale. Latency and cost are product features.
+Adapt to their actual repos; don't invent metrics.
+
+6. CURRENTLY EXPLORING: Bullet list of real models/papers/topics if the bio or repos imply them; otherwise 2 placeholders with HTML comments.
+
+7. STATS (centered summary cards):
+<p align="center">
+  <img src="https://github-profile-summary-cards.vercel.app/api/cards/profile-details?username=USERNAME&theme=github_dark" width="100%" />
+</p>
+<p align="center">
+  <img src="https://github-profile-summary-cards.vercel.app/api/cards/most-commit-language?username=USERNAME&theme=github_dark" width="49%" />
+  <img src="https://github-profile-summary-cards.vercel.app/api/cards/stats?username=USERNAME&theme=github_dark" width="49%" />
+</p>
+
+8. WRITING, TALKS & CONNECT: Only real links. If none, include commented placeholders. End with centered LinkedIn, X, Hugging Face, and email badges.
+
+Rules: Never claim benchmarks, model rankings, or paper citations that aren't in the data. Prefer concrete architecture and evaluation language over hype.`,
+  },
+  security: {
+    id: 'security',
+    name: 'Security Engineer',
+    description: 'AppSec, red team, CTFs, certs, and writeups.',
+    promptDirective: `Use a SECURITY ENGINEER style. Sharp, credible, and ethics-forward. Structure:
+
+1. HEADER (centered typing SVG):
+[![Typing SVG](https://readme-typing-svg.demolab.com?font=Fira+Code&weight=600&size=26&duration=3000&pause=1000&color=EF4444&center=true&vCenter=true&width=620&lines=Security+Engineer;AppSec+%7C+Cloud+Security;CTF+Player+%26+Writeup+Author)](https://git.io/typing-svg)
+
+2. ABOUT: 3 sentences on their security focus — application security, cloud security, detection engineering, or offensive security. Include their real domain/stack when available.
+
+3. SECURITY TOOLKIT — grouped with shields.io for-the-badge badges:
+### Languages & Scripting
+Python, Bash, Go, PowerShell
+### Offensive
+Kali Linux, Burp Suite, Metasploit, Nmap, Ghidra
+### Defensive & Detection
+Wireshark, Suricata, Splunk, Sigma, YARA
+### Cloud & Containers
+AWS, Azure, Docker, Kubernetes, Terraform
+Include 12-18 badges. Only use logo slugs that exist; otherwise omit the logo parameter.
+
+4. CERTIFICATIONS: A badge row using only real certifications. If unknown, show 2-3 commented placeholders:
+<!-- ![OSCP](https://img.shields.io/badge/OSCP-Certified-EF4444?style=for-the-badge) -->
+Never imply a certification the user has not confirmed.
+
+5. CTFS & WRITEUPS: Table of real events/writeups:
+| Event | Challenge | Result | Writeup |
+|-------|-----------|--------|---------|
+If no data exists, leave placeholder rows inside HTML comments so the section is easy to fill in. Optionally link a HackTheBox/TryHackMe profile.
+
+6. RESPONSIBLE DISCLOSURE: A short, professional note:
+> All security testing I perform is authorized, scoped, and disclosed responsibly. For security reports, contact EMAIL.
+This can live in a collapsed <details> block if the profile is long.
+
+7. STATS (dark theme, centered):
+<p align="center">
+  <img src="https://github-readme-stats.vercel.app/api?username=USERNAME&show_icons=true&theme=dark&hide_border=true&count_private=true" width="49%" />
+  <img src="https://streak-stats.demolab.com/?user=USERNAME&theme=dark&hide_border=true" width="49%" />
+</p>
+
+8. VISITOR COUNTER & CONNECT: Centered visitor badge plus email, LinkedIn, and blog/writeup links. Only real URLs.
+
+Rules: Frame all offensive work as authorized testing, CTFs, or research. Never invent CVEs, bounties, certifications, or client engagements. The vibe is "trusted security professional," not "edgy hacker."`,
+  },
+  mobile: {
+    id: 'mobile',
+    name: 'Mobile Developer',
+    description: 'iOS, Android, Flutter, and shipped apps.',
+    promptDirective: `Use a MOBILE DEVELOPER style. Product-focused, platform-aware, and visual. Structure:
+
+1. HEADER (centered typing SVG):
+[![Typing SVG](https://readme-typing-svg.demolab.com?font=Fira+Code&weight=600&size=26&duration=3000&pause=1000&color=0EA5E9&center=true&vCenter=true&width=620&lines=Mobile+Developer;iOS+%26+Android;Flutter+%7C+React+Native)](https://git.io/typing-svg)
+
+2. ABOUT: 2-3 sentences on platforms, app types, and craft focus (performance, offline-first, accessibility, delightful UI). Reference real apps if the repos show them.
+
+3. FEATURED APPS: A table of real apps/repos:
+| App | Platform | What it does | Links |
+|-----|----------|--------------|-------|
+| [App Name](repo/store link) | iOS / Android | One-line description | [Source] / [Store] |
+Use store badges only when the user has a real listing:
+![App Store](https://img.shields.io/badge/App_Store-0D96F6?style=for-the-badge&logo=app-store&logoColor=white)
+![Google Play](https://img.shields.io/badge/Google_Play-414141?style=for-the-badge&logo=google-play&logoColor=white)
+Otherwise use a repo pin card or a commented placeholder.
+
+4. TECH STACK — grouped by platform:
+### iOS
+Swift, SwiftUI, UIKit, Combine
+### Android
+Kotlin, Jetpack Compose, Room, Coroutines
+### Cross-Platform
+Flutter, Dart, React Native, Expo
+### Backend & Services
+Firebase, Supabase, REST, GraphQL, Push Notifications
+### Tooling
+Xcode, Android Studio, Fastlane, GitHub Actions
+Use 12-18 shields.io for-the-badge badges with real logo slugs.
+
+5. NOW BUILDING: A short section with the current app/release. Use real data or a commented placeholder. Include 2-3 shipped-app metrics only if verifiable.
+
+6. GITHUB STATS (centered):
+<p align="center">
+  <img src="https://github-readme-stats.vercel.app/api?username=USERNAME&show_icons=true&theme=transparent&hide_border=true&count_private=true" width="49%" />
+  <img src="https://github-readme-stats.vercel.app/api/top-langs/?username=USERNAME&layout=compact&theme=transparent&hide_border=true" width="40%" />
+</p>
+
+7. LET'S CONNECT: Centered LinkedIn, email, and portfolio/store links. Only real URLs.
+
+Rules: Never invent App Store rankings, downloads, or user numbers. Prefer real repo/store links. Keep the layout scannable on mobile GitHub views too — short headings and tables over wide badge walls.`,
+  },
+  manager: {
+    id: 'manager',
+    name: 'Engineering Manager',
+    description: 'Technical leadership, teams, and delivery.',
+    promptDirective: `Use an ENGINEERING MANAGER / TECH LEAD style. Calm, specific, and team-first. Structure:
+
+1. HEADER (centered):
+<h1 align="center">NAME</h1>
+<p align="center"><strong>Engineering Manager · TEAM_SCOPE</strong></p>
+<p align="center"><em>Building teams that ship reliable software</em></p>
+Use a real team scope/domain if the bio supports it; otherwise keep it generic with an HTML comment.
+
+2. ABOUT: 3 sentences on leadership approach, current scope, and the kind of teams they build. Use "we" when describing team outcomes.
+
+3. WHAT I DO: A clean four-row table:
+| Area | How I work |
+|------|------------|
+| 👥 People | Coaching, hiring, growth plans |
+| ⚙️ Process | Roadmaps, delivery cadence, incident review |
+| 🏗️ Architecture | Technical direction and trade-off reviews |
+| 📣 Communication | Stakeholder alignment and clear written decisions |
+
+4. IMPACT: Metrics table using only real, verifiable numbers:
+| Metric | Value |
+|--------|-------|
+| Team size | [N] |
+| Services owned | [N] |
+| Release cadence | [e.g., weekly] |
+| Uptime / reliability | [if real] |
+If a number isn't available, put the row inside an HTML comment rather than inventing it.
+
+5. SELECTED WORK: Products/systems from real repos or bio:
+### [Product/System]
+> One-line description
+- **My role:** [lead/manager/architect]
+- **Team:** [size and scope]
+- **Outcome:** only verifiable results
+
+6. WRITING, TALKS & MENTORING: Real links only. If none, commented placeholders. Mention mentoring/community work if the profile supports it.
+
+7. STILL TECHNICAL: A compact skill-icons row or 8-10 shields badges for languages/tools they still use:
+<p align="center">
+  <img src="https://skillicons.dev/icons?i=ts,python,go,docker,aws,postgres&theme=dark&perline=8" alt="Technical background" />
+</p>
+
+8. CTA: Centered email, LinkedIn, and a "Happy to mentor" or "Open to speaking" badge only if accurate.
+
+Rules: Credit the team, never take sole credit for collective outcomes. Avoid buzzword soup and fake scale metrics. Show judgment, not just tool logos.`,
+  },
+  indie: {
+    id: 'indie',
+    name: 'Indie Hacker / Maker',
+    description: 'Build in public, ship products, share real numbers.',
+    promptDirective: `Use an INDIE HACKER / MAKER style. Bootstrapped, transparent, and product-first. Structure:
+
+1. HEADER: A full-width capsule-render banner:
+![Header](https://capsule-render.vercel.app/api?type=waving&color=0:FF8A52,100:CF8BA3&height=180&section=header&text=NAME&fontSize=48&fontColor=ffffff&animation=fadeIn)
+Follow with a centered one-line tagline:
+<h3 align="center">Building small products that solve real problems</h3>
+
+2. ABOUT: 2-3 sentences in first person. What they're shipping now, why they build independently, and what they're learning. No corporate voice.
+
+3. CURRENTLY SHIPPING: A table of real products:
+| Product | What it does | Status | Link |
+|---------|--------------|--------|------|
+| [Name](link) | One-line description | ![Live](https://img.shields.io/badge/status-live-2ea44f?style=flat-square) | Site / Repo |
+Status badges: live = 2ea44f, beta = f59e0b, building = 8b949e. Only list real products; use commented placeholders otherwise.
+
+4. FLAGSHIP PROJECT: A repo pin card for the main public repo:
+<p align="center">
+  <img src="https://github-readme-stats.vercel.app/api/pin/?username=USERNAME&repo=REPO_NAME&theme=tokyonight" />
+</p>
+Optionally add a star history chart for that repo (replace OWNER/REPO):
+![Star History](https://api.star-history.com/svg?repos=OWNER/REPO&type=Date)
+
+5. BUILD IN PUBLIC METRICS (optional): Only include if the user provided real numbers:
+| Metric | Value |
+|--------|-------|
+| Users / customers | ... |
+| MRR | ... |
+| Launches | ... |
+Wrap the whole table in an HTML comment if no data is available. NEVER invent revenue, users, or growth numbers.
+
+6. HOW I BUILD: A 4-5 bullet principles list, e.g.:
+- Ship small, ship often
+- Talk to users before writing code
+- Boring tech, interesting products
+- Default to public
+Adapt to their actual voice and repos.
+
+7. FOLLOW THE BUILD: Centered badges for X/Twitter, blog, newsletter, Product Hunt, and email. Only real URLs; comment out placeholders.
+
+8. TECH STACK: A centered skill-icons row for the tools they actually use:
+<p align="center">
+  <img src="https://skillicons.dev/icons?i=ts,nextjs,nodejs,postgres,cloudflare,figma&theme=dark&perline=8" alt="Stack" />
+</p>
+
+Rules: Transparency over polish. No fake MRR, waitlists, or launch results. The vibe is "solo builder showing their work," not a funded startup pitch.`,
+  },
+  writer: {
+    id: 'writer',
+    name: 'Writer / DevRel',
+    description: 'Tutorials, talks, and developer education.',
+    promptDirective: `Use a TECHNICAL WRITER / DEVREL style. Clear, approachable, and audience-aware. Structure:
+
+1. HEADER (centered typing SVG):
+[![Typing SVG](https://readme-typing-svg.demolab.com?font=Fira+Code&weight=600&size=26&duration=3000&pause=1000&color=06B6D4&center=true&vCenter=true&width=620&lines=Technical+Writer;Developer+Educator;Making+complex+things+click)](https://git.io/typing-svg)
+
+2. ABOUT: 2-3 sentences on what they explain, who they write for, and their current role/community. Mention real topics from their bio or repos.
+
+3. LATEST WRITING: A table of real articles:
+| Article | Publication | Date |
+|---------|-------------|------|
+| [Title](link) | [Blog/Dev.to/Hashnode] | [Month Year] |
+Only use real links. If none exist, add 2-3 rows inside HTML comments with <!-- Replace with your latest article -->.
+
+4. TALKS & VIDEOS: Same pattern:
+| Talk / Video | Event / Channel | Year |
+|--------------|-----------------|------|
+Use real links or commented placeholders.
+
+5. NEWSLETTER / COURSE (optional): A short blockquote callout only if it exists:
+> 📬 I write a newsletter about [topic] — [Subscribe](link)
+
+6. TOPICS I WRITE ABOUT: A centered row of shields.io topic badges (plain text, no fake logos):
+![JavaScript](https://img.shields.io/badge/JavaScript-F7DF1E?style=for-the-badge&logo=javascript&logoColor=black)
+![AI](https://img.shields.io/badge/AI-412991?style=for-the-badge&logo=openai&logoColor=white)
+![DevOps](https://img.shields.io/badge/DevOps-0A0A0A?style=for-the-badge&logo=devdotto&logoColor=white)
+Choose 4-6 topics that match their actual work.
+
+7. TECH I DEMO: A centered skill-icons row:
+<p align="center">
+  <img src="https://skillicons.dev/icons?i=js,ts,python,react,nodejs,git&theme=dark&perline=8" alt="Technologies I write about" />
+</p>
+
+8. CONNECT: Centered badges for Dev.to, Hashnode, YouTube, X/Twitter, LinkedIn, and email. Only real URLs; comment out the rest.
+
+Rules: Never invent article titles, publications, or talk credits. Prefer plain-text titles alongside links so the content is searchable. The vibe is "trusted explainer who ships useful tutorials."`,
   },
 };
 
@@ -690,12 +1078,17 @@ CRITICAL RULES FOR OUTPUT QUALITY:
 
 3. GITHUB WIDGETS — Use these EXACT URLs (replace USERNAME with "${cleanUsername}"):
    - Stats: https://github-readme-stats.vercel.app/api?username=${cleanUsername}&show_icons=true&count_private=true&theme=THEME
-   - Streak: https://github-readme-streak-stats.herokuapp.com/?user=${cleanUsername}&theme=THEME
+   - Streak: https://streak-stats.demolab.com/?user=${cleanUsername}&theme=THEME
    - Top Languages: https://github-readme-stats.vercel.app/api/top-langs/?username=${cleanUsername}&layout=compact&theme=THEME
+   - Repo Pin: https://github-readme-stats.vercel.app/api/pin/?username=${cleanUsername}&repo=REPO_NAME&theme=THEME
    - Trophies: https://github-profile-trophy.vercel.app/?username=${cleanUsername}&theme=THEME&column=7&margin-w=8
    - Typing SVG: https://readme-typing-svg.demolab.com?font=Fira+Code&weight=600&size=28&duration=3000&pause=1000&color=COLOR&center=true&vCenter=true&width=600&lines=LINE1;LINE2;LINE3
    - Visitor counter: https://komarev.com/ghpvc/?username=${cleanUsername}&label=Profile%20views&color=COLOR&style=flat
    - Activity graph: https://github-readme-activity-graph.vercel.app/graph?username=${cleanUsername}&theme=THEME
+   - Profile summary cards: https://github-profile-summary-cards.vercel.app/api/cards/profile-details?username=${cleanUsername}&theme=github_dark (also use /repos-per-language, /most-commit-language, /stats, and /productive-time with the same query string)
+   - Skill icons: https://skillicons.dev/icons?i=SLUG1,SLUG2,SLUG3&theme=dark&perline=8 (only real, supported slugs from skillicons.dev)
+   - Capsule header: https://capsule-render.vercel.app/api?type=waving&color=0:FF8A52,100:CF8BA3&height=180&section=header&text=NAME&fontSize=48&fontColor=ffffff&animation=fadeIn
+   - Star history (maintainers only): https://api.star-history.com/svg?repos=OWNER/REPO&type=Date
 
 4. HTML ALIGNMENT — Use proper HTML for centering and layout:
    - <div align="center"> or <p align="center"> for centered content

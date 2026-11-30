@@ -6,7 +6,8 @@ import {
   RefreshCw, Wand2, AlertCircle, Server, Brain, Heart,
   Briefcase, Gamepad2, Eye, Code2, BookOpen, Clock,
   Trash2, ChevronDown, Star, GitFork, MapPin, Building2,
-  Users, ExternalLink, Zap, Info, X, History
+  Users, ExternalLink, Zap, Info, X, History,
+  School, UserCheck, Bot, ShieldCheck, Smartphone, PenLine, Store
 } from 'lucide-react';
 import { useAIConfigStore } from '../stores/useAIConfigStore'
 import { getAuthHeaders } from '../services/api';
@@ -29,6 +30,14 @@ const TEMPLATES = [
   { id: 'opensource', name: 'Open Source Hero', icon: Heart, description: 'Community, contributions, streaks.', color: 'from-green-500 to-emerald-700', tag: null },
   { id: 'freelancer', name: 'Freelancer / Consultant', icon: Briefcase, description: 'Services, testimonials, availability.', color: 'from-amber-500 to-orange-600', tag: null },
   { id: 'gamer', name: 'Gamer / Streamer', icon: Gamepad2, description: 'Quest logs, achievements, fun.', color: 'from-fuchsia-500 to-pink-700', tag: null },
+  { id: 'student', name: 'Student / Early Career', icon: School, description: 'Coursework, internships, first contributions.', color: 'from-sky-500 to-indigo-600', tag: 'New' },
+  { id: 'jobseeker', name: 'Open to Work', icon: UserCheck, description: 'Recruiter-ready, impact-first, ATS-friendly.', color: 'from-emerald-500 to-green-700', tag: 'New' },
+  { id: 'aiengineer', name: 'AI / LLM Engineer', icon: Bot, description: 'Agents, RAG pipelines, evals, demos.', color: 'from-indigo-500 to-violet-700', tag: 'New' },
+  { id: 'security', name: 'Security Engineer', icon: ShieldCheck, description: 'AppSec, red team, CTFs, certs.', color: 'from-red-500 to-rose-700', tag: null },
+  { id: 'mobile', name: 'Mobile Developer', icon: Smartphone, description: 'Apps, stores, Swift / Kotlin / Flutter.', color: 'from-teal-500 to-cyan-700', tag: null },
+  { id: 'manager', name: 'Engineering Manager', icon: Users, description: 'Teams, delivery, technical leadership.', color: 'from-amber-500 to-yellow-600', tag: null },
+  { id: 'indie', name: 'Indie Hacker / Maker', icon: Store, description: 'Build in public, ship products, real numbers.', color: 'from-orange-500 to-rose-600', tag: 'New' },
+  { id: 'writer', name: 'Writer / DevRel', icon: PenLine, description: 'Tutorials, talks, developer education.', color: 'from-cyan-500 to-sky-700', tag: null },
 ];
 
 // ---------------------------------------------------------------------------
