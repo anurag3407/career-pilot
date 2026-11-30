@@ -1,3 +1,11 @@
+# [1.291.0](https://github.com/anurag3407/career-pilot/compare/v1.290.0...v1.291.0) (2026-11-30)
+
+
+### Features
+
+* **readme:** add eight career-focused profile templates ([2426b27](https://github.com/anurag3407/career-pilot/commit/2426b278ca8d989c246f3a1c9978b775e776cc1d))
+* **readme:** add eight new profile README templates ([3bfd7a8](https://github.com/anurag3407/career-pilot/commit/3bfd7a84b0f0d61767fbd736438fe5305096d745))
+
 # [1.290.0](https://github.com/anurag3407/career-pilot/compare/v1.289.0...v1.290.0) (2026-11-28)
 
 
