@@ -2,7 +2,9 @@ import axios from 'axios';
 
 const GITHUB_API_BASE = 'https://api.github.com';
 const DEFAULT_CONCURRENCY = 5;
-const MAX_REQUEST_RETRIES = 2;
+const MAX_REQUEST_ATTEMPTS = 2;
+const DEFAULT_RETRY_MS = 60_000;
+const MAX_TIMER_MS = 2_147_483_647;
 
 const getGitHubHeaders = (token) => {
   const headers = {
@@ -17,31 +19,48 @@ const getGitHubHeaders = (token) => {
   return headers;
 };
 
-const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const getHeader = (headers, name) => {
+  if (!headers) return undefined;
+  if (typeof headers.get === 'function') return headers.get(name);
+  const key = Object.keys(headers).find((key) => key.toLowerCase() === name);
+  return key === undefined ? undefined : headers[key];
+};
 
-const parseRetryAfter = (headers = {}, status) => {
-  const retryAfter = headers['retry-after'] || headers['Retry-After'];
+const quotaExhausted = (headers) =>
+  String(getHeader(headers, 'x-ratelimit-remaining')).trim() === '0';
 
-  if (retryAfter) {
-    const parsed = Number.parseInt(retryAfter, 10);
-    if (!Number.isNaN(parsed) && parsed > 0) {
-      return parsed;
+const parseRetryAfter = (headers, now) => {
+  const value = getHeader(headers, 'retry-after');
+  if (value == null || String(value).trim() === '') return null;
+  const seconds = Number(value);
+  if (Number.isFinite(seconds) && seconds >= 0) return seconds * 1000;
+  const date = Date.parse(value);
+  return Number.isFinite(date) ? Math.max(0, date - now) : null;
+};
+
+const getRetryDelay = (headers, now = Date.now()) => {
+  const delays = [];
+  const retryAfter = parseRetryAfter(headers, now);
+  if (retryAfter !== null) delays.push(retryAfter);
+
+  if (quotaExhausted(headers)) {
+    const reset = Number(getHeader(headers, 'x-ratelimit-reset'));
+    if (Number.isFinite(reset) && reset > 0) {
+      delays.push(Math.max(1000, reset * 1000 - now));
+    } else {
+      delays.push(DEFAULT_RETRY_MS);
     }
   }
 
-  if (status === 429) {
-    return 5;
-  }
+  return delays.length ? Math.max(...delays) : DEFAULT_RETRY_MS;
+};
 
-  const reset = headers['x-ratelimit-reset'] || headers['X-RateLimit-Reset'];
-  if (reset) {
-    const resetTimestamp = Number.parseInt(reset, 10);
-    if (!Number.isNaN(resetTimestamp)) {
-      return Math.max(1, resetTimestamp - Math.floor(Date.now() / 1000));
-    }
-  }
-
-  return null;
+const isRateLimitResponse = (response) => {
+  if (response?.status === 429) return true;
+  if (response?.status !== 403) return false;
+  return quotaExhausted(response.headers) ||
+    parseRetryAfter(response.headers, Date.now()) !== null ||
+    /secondary rate limit|rate limit exceeded|abuse detection/i.test(response.data?.message || '');
 };
 
 class RequestQueue {
@@ -49,7 +68,8 @@ class RequestQueue {
     this.concurrency = concurrency;
     this.activeCount = 0;
     this.queue = [];
-    this.rateLimitResetAt = null; // ← add this
+    this.rateLimitResetAt = 0;
+    this.resumeTimer = null;
   }
 
   enqueue(task) {
@@ -60,86 +80,85 @@ class RequestQueue {
   }
 
   dequeue() {
-    // If we're currently paused due to a rate limit, don't dequeue.
-    if (this.rateLimitResetAt && Date.now() < this.rateLimitResetAt) {
+    const remaining = this.rateLimitResetAt - Date.now();
+    if (remaining > 0) {
+      if (this.queue.length && this.resumeTimer === null) {
+        this.resumeTimer = setTimeout(() => {
+          this.resumeTimer = null;
+          this.dequeue();
+        }, Math.min(remaining, MAX_TIMER_MS));
+      }
       return;
     }
 
-    if (this.activeCount >= this.concurrency || this.queue.length === 0) {
-      return;
+    if (this.resumeTimer !== null) {
+      clearTimeout(this.resumeTimer);
+      this.resumeTimer = null;
     }
+    this.rateLimitResetAt = 0;
 
-    const { task, resolve, reject } = this.queue.shift();
-    this.activeCount += 1;
+    while (this.activeCount < this.concurrency && this.queue.length) {
+      const { task, resolve, reject } = this.queue.shift();
+      this.activeCount += 1;
 
-    Promise.resolve()
-      .then(task)
-      .then(resolve)
-      .catch(reject)
-      .finally(() => {
-        this.activeCount -= 1;
-        this.dequeue();
-      });
+      Promise.resolve()
+        .then(task)
+        .then(resolve, reject)
+        .finally(() => {
+          this.activeCount -= 1;
+          this.dequeue();
+        });
+    }
   }
 
-  pauseUntil(resetTimestamp) {
-   
-    if (!resetTimestamp) return;
-    if (resetTimestamp > 1e12) {
-      // looks like milliseconds
-      this.rateLimitResetAt = resetTimestamp;
-    } else {
-      // assume seconds
-      this.rateLimitResetAt = resetTimestamp * 1000;
+  pauseUntil(resetTimestampMs) {
+    // Concurrent responses may extend a pause, but must never shorten it.
+    this.rateLimitResetAt = Math.max(this.rateLimitResetAt, resetTimestampMs);
+    if (this.resumeTimer !== null) {
+      clearTimeout(this.resumeTimer);
+      this.resumeTimer = null;
     }
+    this.dequeue();
   }
 }
+
 export class RateLimitError extends Error {
-  constructor(retryAfter) {
-    super(`GitHub rate limit hit. Retry after ${retryAfter}s`);
+  constructor(retryAfter, cause) {
+    super(`GitHub rate limit hit. Retry after ${retryAfter}s`, { cause });
     this.name = 'RateLimitError';
     this.retryAfter = retryAfter;
+    this.response = cause?.response;
+    this.config = cause?.config;
   }
 }
+
 const requestQueue = new RequestQueue(DEFAULT_CONCURRENCY);
 
-const executeRequestWithRetry = async (requestFn, attempt = 1) => {
-  try {
-    return await requestFn();
-  } catch (error) {
-    const response = error?.response;
-    const retryAfterSeconds = parseRetryAfter(response?.headers, response?.status);
-
-    const status = response?.status;
-    const isRateLimited = status === 429 || (status === 403 && retryAfterSeconds);
-
-    // Try to determine an absolute reset timestamp (in seconds).
-    const resetHeader = response?.headers?.['x-ratelimit-reset'] || response?.headers?.['X-RateLimit-Reset'];
-    let resetTimestamp = null;
-    if (resetHeader) {
-      const parsed = Number.parseInt(resetHeader, 10);
-      if (!Number.isNaN(parsed)) {
-        resetTimestamp = parsed;
+const executeRequestWithRetry = async (requestFn) => {
+  for (let attempt = 1; attempt <= MAX_REQUEST_ATTEMPTS; attempt += 1) {
+    try {
+      // Retries enter the same queue, rather than bypassing a global pause.
+      return await requestQueue.enqueue(async () => {
+        try {
+          const response = await requestFn();
+          if (quotaExhausted(response.headers)) {
+            const now = Date.now();
+            requestQueue.pauseUntil(now + getRetryDelay(response.headers, now));
+          }
+          return response;
+        } catch (error) {
+          if (!isRateLimitResponse(error?.response)) throw error;
+          const now = Date.now();
+          const waitMs = getRetryDelay(error.response.headers, now);
+          requestQueue.pauseUntil(now + waitMs);
+          throw new RateLimitError(Math.ceil(waitMs / 1000), error);
+        }
+      });
+    } catch (error) {
+      if (!(error instanceof RateLimitError) || attempt === MAX_REQUEST_ATTEMPTS) {
+        throw error;
       }
-    } else if (retryAfterSeconds) {
-      resetTimestamp = Math.floor(Date.now() / 1000) + retryAfterSeconds;
     }
-
-    
-    if (isRateLimited && resetTimestamp) {
-      requestQueue.pauseUntil(resetTimestamp);
-    }
-
-    if (attempt < MAX_REQUEST_RETRIES && isRateLimited && retryAfterSeconds) {
-      await delay(retryAfterSeconds * 1000);
-      return executeRequestWithRetry(requestFn, attempt + 1);
-    }
-
-    if (isRateLimited) {
-      throw new RateLimitError(retryAfterSeconds || 0);
-    }
-
-    throw error;
   }
 };
 
@@ -147,13 +166,13 @@ const fetchGitHubResource = async (path, token, options = {}) => {
   const requestFn = async () => {
     const url = `${GITHUB_API_BASE}${path}`;
     const { headers: customHeaders, ...restOptions } = options;
-const response = await axios.get(url, {
-  ...restOptions,
-  headers: {
-    ...getGitHubHeaders(token),
-    ...customHeaders
-  }
-});
+    const response = await axios.get(url, {
+      ...restOptions,
+      headers: {
+        ...getGitHubHeaders(token),
+        ...customHeaders
+      }
+    });
 
     return {
       status: response.status,
@@ -162,7 +181,7 @@ const response = await axios.get(url, {
     };
   };
 
-  return requestQueue.enqueue(() => executeRequestWithRetry(requestFn));
+  return executeRequestWithRetry(requestFn);
 };
 
 const groupRepoRequests = async (owner, repo, token) => {
