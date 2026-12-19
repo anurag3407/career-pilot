@@ -57,7 +57,7 @@ test('pauses dispatch after a successful response exhausts quota', { timeout: 50
   assert.ok(Date.now() - start >= 900);
 });
 
-test('does not retry ordinary permission or authentication errors', async (t) => {
+test('does not retry ordinary permission errors', async (t) => {
   const { default: api, RateLimitError } = await load('permission');
   let calls = 0;
   t.mock.method(axios, 'get', async () => {
@@ -106,4 +106,70 @@ test('bounds retries and preserves rate-limit error metadata', { timeout: 5000 }
     (error) => error instanceof RateLimitError &&
       error.response.status === 429 && error.retryAfter === 1);
   assert.equal(calls, 2);
+});
+
+test('keeps a global concurrency cap across credentials', async (t) => {
+  const { default: api } = await load('mixed-concurrency');
+  let active = 0;
+  let peak = 0;
+  t.mock.method(axios, 'get', async () => {
+    peak = Math.max(peak, ++active);
+    await new Promise((resolve) => setImmediate(resolve));
+    active--;
+    return ok();
+  });
+  await Promise.all(Array.from({ length: 15 }, (_, i) =>
+    api.fetchGitHubResource('/' + i, 'token-' + (i % 3))));
+  assert.equal(peak, 5);
+});
+
+test('only pauses requests with the exhausted credential', { timeout: 5000 }, async (t) => {
+  const { default: api } = await load('isolated-quota');
+  const calls = [];
+  t.mock.method(axios, 'get', async (url, options) => {
+    calls.push(url.split('/').pop());
+    if (url.endsWith('/exhaust')) {
+      assert.equal(options.headers.Authorization, 'token token-a');
+      return ok({}, { 'x-ratelimit-remaining': '0', 'retry-after': '0.08',
+        'x-ratelimit-reset': String(Math.ceil(Date.now() / 1000)) });
+    }
+    return ok();
+  });
+  await api.fetchGitHubResource('/exhaust', 'token-a');
+  const paused = api.fetchGitHubResource('/paused', 'token-a');
+  await api.fetchGitHubResource('/other', 'token-b');
+  assert.deepEqual(calls, ['exhaust', 'other']);
+  await paused;
+  assert.deepEqual(calls, ['exhaust', 'other', 'paused']);
+});
+
+test('sets a finite timeout and releases slots after a timeout error', async (t) => {
+  const { default: api } = await load('timeout');
+  const timeouts = [];
+  t.mock.method(axios, 'get', async (url, options) => {
+    timeouts.push(options.timeout);
+    if (url.includes('/stalled')) {
+      throw Object.assign(new Error('timeout'), { code: 'ECONNABORTED' });
+    }
+    return ok();
+  });
+  const results = await Promise.allSettled(
+    Array.from({ length: 5 }, () => api.fetchGitHubResource('/stalled'))
+  );
+  assert.ok(results.every((result) => result.status === 'rejected'));
+  await api.fetchGitHubResource('/healthy');
+  await api.fetchGitHubResource('/custom', undefined, { timeout: 250 });
+  await api.fetchGitHubResource('/invalid', undefined, { timeout: 0 });
+  assert.deepEqual(timeouts, [15000, 15000, 15000, 15000, 15000, 15000, 250, 15000]);
+});
+
+test('does not retry HTTP 401 even with a reset header', async (t) => {
+  const { default: api } = await load('auth-failure');
+  let calls = 0;
+  t.mock.method(axios, 'get', async () => {
+    calls++;
+    throw failure(401, { 'x-ratelimit-reset': '9999999999' });
+  });
+  await assert.rejects(api.fetchGitHubResource('/user'), (error) => error.response.status === 401);
+  assert.equal(calls, 1);
 });
