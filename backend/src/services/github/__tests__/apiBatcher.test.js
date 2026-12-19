@@ -173,3 +173,65 @@ test('does not retry HTTP 401 even with a reset header', async (t) => {
   await assert.rejects(api.fetchGitHubResource('/user'), (error) => error.response.status === 401);
   assert.equal(calls, 1);
 });
+
+test('uses the default timeout below 1 ms and preserves valid values', async (t) => {
+  const { default: api } = await load('timeout-boundary');
+  const timeouts = [];
+  t.mock.method(axios, 'get', async (url, options) => {
+    timeouts.push(options.timeout);
+    return ok();
+  });
+  for (const timeout of [0.5, 1, 250, NaN, Infinity, -1]) {
+    await api.fetchGitHubResource('/test', undefined, { timeout });
+  }
+  assert.deepEqual(timeouts, [15000, 1, 250, 15000, 15000, 15000]);
+});
+
+test('Basic auth overrides token and custom headers for rate limiting', { timeout: 5000 }, async (t) => {
+  const { default: api } = await load('basic-auth');
+  const calls = [];
+  const auth = { username: 'user', password: 'example' };
+  const headers = { authorization: 'token ignored' };
+  const basic = 'Basic dXNlcjpleGFtcGxl';
+  t.mock.method(axios, 'get', async (url, options) => {
+    calls.push(url.split('/').pop());
+    if (url.endsWith('/first')) {
+      assert.equal(options.headers.get('Authorization'), basic);
+      assert.equal(options.auth, undefined);
+      return ok({}, { 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': '1' });
+    }
+    return ok();
+  });
+
+  await api.fetchGitHubResource('/first', 'fallback', { auth, headers });
+  const paused = api.fetchGitHubResource('/same', 'different', { auth });
+  const explicit = api.fetchGitHubResource('/explicit', undefined, { headers: { Authorization: basic } });
+  await api.fetchGitHubResource('/other', 'fallback', {
+    headers, auth: { ...auth, password: 'other' }
+  });
+  await Promise.all([paused, explicit]);
+  assert.deepEqual(calls, ['first', 'other', 'same', 'explicit']);
+});
+
+test('native Headers overrides use the same quota as the outgoing token', { timeout: 5000 }, async (t) => {
+  const { default: api } = await load('native-headers');
+  const calls = [];
+  t.mock.method(axios, 'get', async (url, options) => {
+    const sent = axios.AxiosHeaders.from(options.headers);
+    calls.push([url.split('/').pop(), sent.get('Authorization')]);
+    if (url.endsWith('/first')) {
+      assert.equal(sent.get('Accept'), 'text/plain');
+      return ok({}, { 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': '1' });
+    }
+    return ok();
+  });
+
+  const headers = new Headers({ authorization: 'token override', accept: 'text/plain' });
+  await api.fetchGitHubResource('/first', 'fallback', { headers });
+  const paused = api.fetchGitHubResource('/same', 'override');
+  await api.fetchGitHubResource('/other', 'fallback');
+  await paused;
+  assert.deepEqual(calls, [
+    ['first', 'token override'], ['other', 'token fallback'], ['same', 'token override']
+  ]);
+});

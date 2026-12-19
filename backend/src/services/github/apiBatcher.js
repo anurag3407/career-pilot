@@ -1,4 +1,5 @@
 import axios from 'axios';
+import { Buffer } from 'node:buffer';
 import { createHash } from 'node:crypto';
 
 const GITHUB_API_BASE = 'https://api.github.com';
@@ -170,17 +171,19 @@ const executeRequestWithRetry = async (key, requestFn) => {
 };
 
 const fetchGitHubResource = async (path, token, options = {}) => {
-  const { headers: customHeaders, ...restOptions } = options;
-  const headers = {
-    ...getGitHubHeaders(token),
-    ...customHeaders
-  };
+  const { headers: customHeaders, auth, ...restOptions } = options;
+  const headers = axios.AxiosHeaders.concat(getGitHubHeaders(token), customHeaders);
+  // Axios auth takes precedence. Resolve it once for both the queue and the request.
+  if (auth) {
+    const credentials = `${auth.username || ''}:${auth.password || ''}`;
+    headers.set('Authorization', `Basic ${Buffer.from(credentials).toString('base64')}`, true);
+  }
+
   // Do not retain raw credentials in the rate-limit state.
   const key = createHash('sha256')
-    .update(String(getHeader(customHeaders, 'authorization') ??
-      getHeader(headers, 'authorization') ?? 'anonymous'))
+    .update(String(headers.get('Authorization') || 'anonymous'))
     .digest('hex');
-  const timeout = Number.isFinite(restOptions.timeout) && restOptions.timeout > 0
+  const timeout = Number.isFinite(restOptions.timeout) && restOptions.timeout >= 1
     ? restOptions.timeout
     : REQUEST_TIMEOUT_MS;
 
