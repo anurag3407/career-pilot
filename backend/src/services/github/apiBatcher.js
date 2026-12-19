@@ -4,6 +4,8 @@ import { createHash } from 'node:crypto';
 
 const GITHUB_API_BASE = 'https://api.github.com';
 const DEFAULT_CONCURRENCY = 5;
+// Allow up to 100 repository scans' worth of pending requests across callers.
+const MAX_PENDING_REQUESTS = 300;
 const MAX_REQUEST_ATTEMPTS = 2;
 const DEFAULT_RETRY_MS = 60_000;
 const REQUEST_TIMEOUT_MS = 15_000;
@@ -76,9 +78,25 @@ class RequestQueue {
     this.resumeTimer = null;
   }
 
-  enqueue(key, task) {
+  enqueue(key, task, signal) {
     return new Promise((resolve, reject) => {
-      this.queue.push({ key, task, resolve, reject });
+      if (signal?.aborted) return reject(new axios.CanceledError());
+      if (this.queue.length >= MAX_PENDING_REQUESTS) {
+        return reject(new Error('GitHub request queue is full'));
+      }
+
+      const entry = { key, task, resolve, reject, signal };
+      if (signal) {
+        entry.cancel = () => {
+          const index = this.queue.indexOf(entry);
+          if (index === -1) return;
+          this.queue.splice(index, 1);
+          reject(new axios.CanceledError());
+          this.dequeue();
+        };
+        signal.addEventListener('abort', entry.cancel, { once: true });
+      }
+      this.queue.push(entry);
       this.dequeue();
     });
   }
@@ -98,7 +116,9 @@ class RequestQueue {
       const index = this.queue.findIndex(({ key }) => !this.pausedUntil.has(key));
       if (index === -1) break;
 
-      const [{ task, resolve, reject }] = this.queue.splice(index, 1);
+      const [{ task, resolve, reject, signal, cancel }] = this.queue.splice(index, 1);
+      // Axios handles the same signal once the request leaves the queue.
+      signal?.removeEventListener('abort', cancel);
       this.activeCount += 1;
 
       Promise.resolve()
@@ -142,7 +162,7 @@ export class RateLimitError extends Error {
 
 const requestQueue = new RequestQueue(DEFAULT_CONCURRENCY);
 
-const executeRequestWithRetry = async (key, requestFn) => {
+const executeRequestWithRetry = async (key, requestFn, signal) => {
   for (let attempt = 1; attempt <= MAX_REQUEST_ATTEMPTS; attempt += 1) {
     try {
       // Retries enter the same queue, rather than bypassing a credential's pause.
@@ -161,7 +181,7 @@ const executeRequestWithRetry = async (key, requestFn) => {
           requestQueue.pauseUntil(key, now + waitMs);
           throw new RateLimitError(Math.ceil(waitMs / 1000), error);
         }
-      });
+      }, signal);
     } catch (error) {
       if (!(error instanceof RateLimitError) || attempt === MAX_REQUEST_ATTEMPTS) {
         throw error;
@@ -179,9 +199,11 @@ const fetchGitHubResource = async (path, token, options = {}) => {
     headers.set('Authorization', `Basic ${Buffer.from(credentials).toString('base64')}`, true);
   }
 
-  // Do not retain raw credentials in the rate-limit state.
+  // Share pauses for the same token without changing the outgoing scheme.
+  // Different tokens cannot be mapped to a shared account quota here.
+  const authorization = String(headers.get('Authorization') || 'anonymous').trim();
   const key = createHash('sha256')
-    .update(String(headers.get('Authorization') || 'anonymous'))
+    .update(authorization.replace(/^(?:token|bearer)\s+/i, 'token '))
     .digest('hex');
   const timeout = Number.isFinite(restOptions.timeout) && restOptions.timeout >= 1
     ? restOptions.timeout
@@ -202,7 +224,7 @@ const fetchGitHubResource = async (path, token, options = {}) => {
     };
   };
 
-  return executeRequestWithRetry(key, requestFn);
+  return executeRequestWithRetry(key, requestFn, restOptions.signal);
 };
 
 const groupRepoRequests = async (owner, repo, token) => {
@@ -237,7 +259,7 @@ const groupRepoRequests = async (owner, repo, token) => {
   };
 };
 
-const batchRepoScans = async (repos = [], token) => {
+const scanRepoGroup = async (repos, token) => {
   const scans = repos.map(({ owner, repo }) => groupRepoRequests(owner, repo, token));
   const results = await Promise.allSettled(scans);
 
@@ -256,6 +278,16 @@ const batchRepoScans = async (repos = [], token) => {
       errors: [{ message: result.reason?.message || 'Batch failure', status: result.reason?.response?.status, path: null }]
     };
   });
+};
+
+const batchRepoScans = async (repos = [], token) => {
+  const results = [];
+  // Keep only a small window of requests pending, even for a large input.
+  for (let i = 0; i < repos.length; i += DEFAULT_CONCURRENCY) {
+    const group = repos.slice(i, i + DEFAULT_CONCURRENCY);
+    results.push(...await scanRepoGroup(group, token));
+  }
+  return results;
 };
 
 export default {

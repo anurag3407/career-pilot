@@ -235,3 +235,65 @@ test('native Headers overrides use the same quota as the outgoing token', { time
     ['first', 'token override'], ['other', 'token fallback'], ['same', 'token override']
   ]);
 });
+
+test('shares pauses across token and Bearer without changing the header', { timeout: 5000 }, async (t) => {
+  const { default: api } = await load('auth-scheme');
+  const calls = [];
+  t.mock.method(axios, 'get', async (url, options) => {
+    calls.push(options.headers.get('Authorization'));
+    if (url.endsWith('/first')) {
+      return ok({}, { 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': '1' });
+    }
+    return ok();
+  });
+  await api.fetchGitHubResource('/first', 'abc');
+  const paused = api.fetchGitHubResource('/same', undefined, {
+    headers: { authorization: 'Bearer abc' }
+  });
+  await api.fetchGitHubResource('/other', 'ABC');
+  await paused;
+  assert.deepEqual(calls, ['token abc', 'token ABC', 'Bearer abc']);
+});
+
+test('cancels waiting requests before dispatch and frees queue capacity', { timeout: 5000 }, async (t) => {
+  const { default: api } = await load('cancel-pending');
+  const controller = new AbortController();
+  let release;
+  const gate = new Promise((resolve) => { release = resolve; });
+  let calls = 0;
+  t.mock.method(axios, 'get', async () => {
+    calls++;
+    await gate;
+    return ok();
+  });
+  const work = Array.from({ length: 5 }, () => api.fetchGitHubResource('/active'));
+  const options = { signal: controller.signal };
+  const pending = api.fetchGitHubResource('/cancel', undefined, options);
+  for (let i = 0; i < 299; i++) work.push(api.fetchGitHubResource('/queued'));
+  try {
+    await assert.rejects(api.fetchGitHubResource('/overflow'), /queue is full/);
+    controller.abort();
+    await assert.rejects(pending, axios.isCancel);
+    await assert.rejects(api.fetchGitHubResource('/aborted', undefined, options), axios.isCancel);
+    work.push(api.fetchGitHubResource('/replacement'));
+    assert.equal(calls, 5);
+  } finally {
+    release();
+    await Promise.all(work);
+  }
+  assert.equal(calls, 305);
+});
+
+test('large batches preserve order and partial results across groups', async (t) => {
+  const { default: api } = await load('large-batch');
+  const repos = Array.from({ length: 110 }, (_, i) => ({ owner: 'org', repo: String(i) }));
+  t.mock.method(axios, 'get', async (url) => {
+    if (url.endsWith('/103/readme')) throw failure(404);
+    return ok(url.split('/').pop());
+  });
+  const results = await api.batchRepoScans(repos, 'test');
+  assert.deepEqual(results.map((result) => result.repoData), repos.map(({ repo }) => repo));
+  assert.deepEqual(results.flatMap((result) => result.errors.map((e) => e.status)), [404]);
+  assert.equal(results[103].readme, null);
+  assert.equal(results[109].readme, 'readme');
+});
