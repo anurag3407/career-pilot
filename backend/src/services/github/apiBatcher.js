@@ -1,9 +1,11 @@
 import axios from 'axios';
+import { createHash } from 'node:crypto';
 
 const GITHUB_API_BASE = 'https://api.github.com';
 const DEFAULT_CONCURRENCY = 5;
 const MAX_REQUEST_ATTEMPTS = 2;
 const DEFAULT_RETRY_MS = 60_000;
+const REQUEST_TIMEOUT_MS = 15_000;
 const MAX_TIMER_MS = 2_147_483_647;
 
 const getGitHubHeaders = (token) => {
@@ -63,42 +65,39 @@ const isRateLimitResponse = (response) => {
     /secondary rate limit|rate limit exceeded|abuse detection/i.test(response.data?.message || '');
 };
 
+// Keep the five-request cap global, while isolating rate-limit pauses by credential.
 class RequestQueue {
   constructor(concurrency = DEFAULT_CONCURRENCY) {
     this.concurrency = concurrency;
     this.activeCount = 0;
     this.queue = [];
-    this.rateLimitResetAt = 0;
+    this.pausedUntil = new Map();
     this.resumeTimer = null;
   }
 
-  enqueue(task) {
+  enqueue(key, task) {
     return new Promise((resolve, reject) => {
-      this.queue.push({ task, resolve, reject });
+      this.queue.push({ key, task, resolve, reject });
       this.dequeue();
     });
   }
 
   dequeue() {
-    const remaining = this.rateLimitResetAt - Date.now();
-    if (remaining > 0) {
-      if (this.queue.length && this.resumeTimer === null) {
-        this.resumeTimer = setTimeout(() => {
-          this.resumeTimer = null;
-          this.dequeue();
-        }, Math.min(remaining, MAX_TIMER_MS));
-      }
-      return;
-    }
-
     if (this.resumeTimer !== null) {
       clearTimeout(this.resumeTimer);
       this.resumeTimer = null;
     }
-    this.rateLimitResetAt = 0;
+
+    const now = Date.now();
+    for (const [key, resetAt] of this.pausedUntil) {
+      if (resetAt <= now) this.pausedUntil.delete(key);
+    }
 
     while (this.activeCount < this.concurrency && this.queue.length) {
-      const { task, resolve, reject } = this.queue.shift();
+      const index = this.queue.findIndex(({ key }) => !this.pausedUntil.has(key));
+      if (index === -1) break;
+
+      const [{ task, resolve, reject }] = this.queue.splice(index, 1);
       this.activeCount += 1;
 
       Promise.resolve()
@@ -109,15 +108,23 @@ class RequestQueue {
           this.dequeue();
         });
     }
+
+    // Only wait for the earliest queued credential to become eligible.
+    if (this.activeCount < this.concurrency && this.queue.length) {
+      const nextReset = this.queue.reduce(
+        (earliest, { key }) => Math.min(earliest, this.pausedUntil.get(key) ?? now),
+        Infinity
+      );
+      this.resumeTimer = setTimeout(() => {
+        this.resumeTimer = null;
+        this.dequeue();
+      }, Math.min(Math.max(0, nextReset - Date.now()), MAX_TIMER_MS));
+    }
   }
 
-  pauseUntil(resetTimestampMs) {
-    // Concurrent responses may extend a pause, but must never shorten it.
-    this.rateLimitResetAt = Math.max(this.rateLimitResetAt, resetTimestampMs);
-    if (this.resumeTimer !== null) {
-      clearTimeout(this.resumeTimer);
-      this.resumeTimer = null;
-    }
+  pauseUntil(key, resetTimestampMs) {
+    const previous = this.pausedUntil.get(key) || 0;
+    this.pausedUntil.set(key, Math.max(previous, resetTimestampMs));
     this.dequeue();
   }
 }
@@ -134,23 +141,23 @@ export class RateLimitError extends Error {
 
 const requestQueue = new RequestQueue(DEFAULT_CONCURRENCY);
 
-const executeRequestWithRetry = async (requestFn) => {
+const executeRequestWithRetry = async (key, requestFn) => {
   for (let attempt = 1; attempt <= MAX_REQUEST_ATTEMPTS; attempt += 1) {
     try {
-      // Retries enter the same queue, rather than bypassing a global pause.
-      return await requestQueue.enqueue(async () => {
+      // Retries enter the same queue, rather than bypassing a credential's pause.
+      return await requestQueue.enqueue(key, async () => {
         try {
           const response = await requestFn();
           if (quotaExhausted(response.headers)) {
             const now = Date.now();
-            requestQueue.pauseUntil(now + getRetryDelay(response.headers, now));
+            requestQueue.pauseUntil(key, now + getRetryDelay(response.headers, now));
           }
           return response;
         } catch (error) {
           if (!isRateLimitResponse(error?.response)) throw error;
           const now = Date.now();
           const waitMs = getRetryDelay(error.response.headers, now);
-          requestQueue.pauseUntil(now + waitMs);
+          requestQueue.pauseUntil(key, now + waitMs);
           throw new RateLimitError(Math.ceil(waitMs / 1000), error);
         }
       });
@@ -163,15 +170,26 @@ const executeRequestWithRetry = async (requestFn) => {
 };
 
 const fetchGitHubResource = async (path, token, options = {}) => {
+  const { headers: customHeaders, ...restOptions } = options;
+  const headers = {
+    ...getGitHubHeaders(token),
+    ...customHeaders
+  };
+  // Do not retain raw credentials in the rate-limit state.
+  const key = createHash('sha256')
+    .update(String(getHeader(customHeaders, 'authorization') ??
+      getHeader(headers, 'authorization') ?? 'anonymous'))
+    .digest('hex');
+  const timeout = Number.isFinite(restOptions.timeout) && restOptions.timeout > 0
+    ? restOptions.timeout
+    : REQUEST_TIMEOUT_MS;
+
   const requestFn = async () => {
     const url = `${GITHUB_API_BASE}${path}`;
-    const { headers: customHeaders, ...restOptions } = options;
     const response = await axios.get(url, {
       ...restOptions,
-      headers: {
-        ...getGitHubHeaders(token),
-        ...customHeaders
-      }
+      headers,
+      timeout
     });
 
     return {
@@ -181,7 +199,7 @@ const fetchGitHubResource = async (path, token, options = {}) => {
     };
   };
 
-  return executeRequestWithRetry(requestFn);
+  return executeRequestWithRetry(key, requestFn);
 };
 
 const groupRepoRequests = async (owner, repo, token) => {
