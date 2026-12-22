@@ -23,7 +23,7 @@
     "axe-core": "^4.11.4",
     "axios": "^1.18.1",
     "bcryptjs": "^2.4.3",
-    "bullmq": "^5.66.4",
+    "bullmq": "^6.9.0",
     "cheerio": "1.2.0",
     "cloudinary": "^2.10.0",
     "compression": "^1.8.1",
