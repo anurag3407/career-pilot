@@ -4,6 +4,12 @@ import { createSocketOptions } from './socketOptions.js';
 const SOCKET_URL = (import.meta.env.VITE_SOCKET_URL || import.meta.env.VITE_API_URL || '').trim();
 
 let socket = null;
+// The in-flight initialization, shared by calls that arrive while the auth
+// check below is still being awaited.
+let pendingInit = null;
+// Bumped by disconnectSocket() so an initialization that was still waiting
+// on the auth check does not create a client afterwards.
+let initGeneration = 0;
 
 export const initializeSocket = async () => {
   if (!SOCKET_URL) {
@@ -19,6 +25,18 @@ export const initializeSocket = async () => {
     return socket;
   }
 
+  if (!pendingInit) {
+    const pending = createSocket(initGeneration).finally(() => {
+      if (pendingInit === pending) {
+        pendingInit = null;
+      }
+    });
+    pendingInit = pending;
+  }
+  return pendingInit;
+};
+
+const createSocket = async (generation) => {
   const getFreshToken = async () => {
     try {
       const { getD1AccessToken } = await import('../config/d1.js');
@@ -48,6 +66,11 @@ export const initializeSocket = async () => {
     return null;
   }
 
+  // disconnectSocket() was called while we were checking auth.
+  if (generation !== initGeneration) {
+    return null;
+  }
+
   /**
    * Keep a stable instance reference for all listeners. The module-level
    * socket variable may later be cleared by disconnectSocket().
@@ -57,10 +80,6 @@ export const initializeSocket = async () => {
     createSocketOptions(getFreshToken)
   );
 
-  /**
-   * Assign synchronously before authentication finishes. A second concurrent
-   * initializeSocket() call will now reuse this instance.
-   */
   socket = socketInstance;
 
   socketInstance.on('connect', () => {
@@ -157,6 +176,8 @@ export const initializeSocket = async () => {
 export const getSocket = () => socket;
 
 export const disconnectSocket = () => {
+  initGeneration += 1;
+  pendingInit = null;
   if (socket) {
     socket.disconnect();
     socket = null;
