@@ -678,7 +678,7 @@ export default function TemplateGallery() {
           <span className="text-xs font-bold px-2 py-1 rounded-full bg-cyan-500/20 text-cyan-400 border border-cyan-500/30">
             Preview
           </span>
-          <h2 className="text-lg font-semibold text-white/70">Holographic Theme — Prism Effect</h2>
+          <h2 className="text-lg font-semibold text-foreground/70">Holographic Theme — Prism Effect</h2>
         </div>
         <div className="overflow-hidden rounded-2xl border border-white/10">
           <HolographicPrismEffect />
@@ -688,10 +688,10 @@ export default function TemplateGallery() {
         <div className="overflow-hidden rounded-2xl border border-border">
           <HolographicAbout />
         </div>
-      </div>
+      
 
 
-      </div>
+      
 
       {/* Inspired Clyde DSouza - sandboxed fixed-nav frame */}
       <div className="mt-12">
