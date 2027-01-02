@@ -3,12 +3,31 @@ import { useTheme } from "../hooks/useTheme";
 import Navbar from "../components/Navbar";
 import { templates } from '../data/templates';
 import { motion, AnimatePresence } from "framer-motion";
-import { Moon, Sun, ChevronDown, Check, Eye, Star, Sparkles, X, Edit3, Wand2 } from "lucide-react";
+import {
+  Moon,
+  Sun,
+  ChevronDown,
+  Check,
+  Eye,
+  Star,
+  Sparkles,
+  X,
+  Edit3,
+  Wand2,
+} from "lucide-react";
 import { useNavigate, useSearchParams } from "react-router-dom";
-
+import HolographicAbout from "../components/portfolio/templates/Holographic/About";
+import HolographicPrismEffect from "../components/portfolio/templates/Holographic/PrismEffect";
+import Hero from "../components/portfolio/templates/Holographic/Hero";
+import CulinaryAbout from "../components/portfolio/templates/Culinary_Restaurant/About";
+import TechStartupHero from "../components/portfolio/templates/Tech_Startup/Hero";
+import GeometricShapesAbout from "../components/portfolio/templates/Geometric_Shapes/About";
+import ChooseAdventurePortfolio from "../components/portfolio/templates/Choose_Adventure/index";
+import RetroProjects from "../components/portfolio/templates/2D_Retro_8bit/Projects";
+import FantasyRPGProjects from "../components/portfolio/templates/Fantasy_RPG/Projects";
+import GraffitiHero from "../components/portfolio/templates/Graffiti_StreetArt/Hero";
 import InspiredClydeDSouza from "../components/portfolio/templates/Inspired_Clyde_DSouza";
 import InspiredDelba from "../components/portfolio/templates/Inspired_Delba";
-
 
 /* TemplatePreviewFrame — contains each full portfolio template in a
    sandboxed scrollable box. The key trick: CSS `transform` on the outer
@@ -33,10 +52,10 @@ function TemplatePreviewFrame({ label, badgeColor, children }) {
         className="rounded-2xl border border-border"
         style={{
           height: 600,
-          overflowY: 'auto',
-          overflowX: 'hidden',
-          transform: 'translate(0)',
-          position: 'relative',
+          overflowY: "auto",
+          overflowX: "hidden",
+          transform: "translate(0)",
+          position: "relative",
         }}
       >
         {children}
@@ -44,10 +63,6 @@ function TemplatePreviewFrame({ label, badgeColor, children }) {
     </div>
   );
 }
-// import Hero from "../components/portfolio/templates/Holographic/Hero";
-// import ChooseAdventurePortfolio from "../components/portfolio/templates/Choose_Adventure/index";
-// import RetroProjects from "../components/portfolio/templates/2D_Retro_8bit/Projects";
-// import FantasyRPGProjects from "../components/portfolio/templates/Fantasy_RPG/Projects";
 
 
 function FilterSelect({ value, onChange, options, className = "" }) {
@@ -646,9 +661,37 @@ export default function TemplateGallery() {
           </div>
         )}
 
+      <div className="mt-12">
+        <div className="mb-4 flex items-center gap-3 px-1">
+          <span className="rounded-full bg-cyan-500/20 px-3 py-1 text-xs font-bold uppercase tracking-widest text-cyan-400 border border-cyan-500/30">
+            Preview
+          </span>
+          <h2 className="text-lg font-semibold text-foreground/70">Holographic Theme — Hero & About Sections</h2>
+        </div>
+        <div className="overflow-hidden rounded-2xl border border-border">
+           <Hero />
+        </div>
+       </div>
 
-
+      <div className="mb-12">
+        <div className="flex items-center gap-3 mb-4">
+          <span className="text-xs font-bold px-2 py-1 rounded-full bg-cyan-500/20 text-cyan-400 border border-cyan-500/30">
+            Preview
+          </span>
+          <h2 className="text-lg font-semibold text-foreground/70">Holographic Theme — Prism Effect</h2>
+        </div>
+        <div className="overflow-hidden rounded-2xl border border-white/10">
+          <HolographicPrismEffect />
+        </div>
       </div>
+
+        <div className="overflow-hidden rounded-2xl border border-border">
+          <HolographicAbout />
+        </div>
+      
+
+
+      
 
       {/* Inspired Clyde DSouza - sandboxed fixed-nav frame */}
       <div className="mt-12">
