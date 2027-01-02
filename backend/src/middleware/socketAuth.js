@@ -1,68 +1,93 @@
-import admin from 'firebase-admin';
+import { createClerkClient, verifyToken as verifyClerkToken } from '@clerk/express';
+import { supabaseAdmin, isSupabaseConfigured } from '../config/supabase.js';
+import { verifyD1Token } from '../config/d1.js';
 
-const decodeBase64Url = (value) => {
-  const base64 = value.replace(/-/g, '+').replace(/_/g, '/');
-  const padded = base64 + '='.repeat((4 - (base64.length % 4)) % 4);
-  return Buffer.from(padded, 'base64').toString('utf8');
-};
-
-// Helper function to decode JWT payload without verification (for development only)
-const decodeTokenPayload = (token) => {
-  try {
-    const parts = token.split('.');
-    if (parts.length !== 3) return null;
-    const payload = decodeBase64Url(parts[1]);
-    return JSON.parse(payload);
-  } catch {
-    return null;
-  }
-};
-
-// Socket.IO authentication middleware
 export const socketAuthMiddleware = async (socket, next) => {
   try {
-    const token = socket.handshake.auth.token;
+    const token = socket.handshake.auth?.token;
 
     if (!token) {
       return next(new Error('Authentication token required'));
     }
 
-    try {
-      const decodedToken = await admin.auth().verifyIdToken(token);
+    // 1. Try Cloudflare D1 Auth
+    const d1User = await verifyD1Token(token);
+    if (d1User) {
       socket.user = {
-        uid: decodedToken.uid,
-        email: decodedToken.email,
-        name: decodedToken.name || decodedToken.email?.split('@')[0],
-        picture: decodedToken.picture || null,
-        emailVerified: decodedToken.email_verified
+        uid: d1User.uid || d1User.id,
+        id: d1User.id || d1User.uid,
+        email: d1User.email,
+        name: d1User.displayName || d1User.name || d1User.email?.split('@')[0] || 'User',
+        picture: d1User.photoURL || d1User.avatarUrl || null,
+        emailVerified: Boolean(d1User.emailVerified ?? true),
       };
-      next();
-    } catch (firebaseError) {
-      // Development mode bypass - extract user info from token without verification
-      if (process.env.ALLOW_DEV_SOCKET_AUTH === 'true' || (process.env.NODE_ENV === 'development' && process.env.DEV_BYPASS_AUTH === 'true')) {
-        console.warn('Firebase Admin verification failed, using token payload with ALLOW_DEV_SOCKET_AUTH');
-        const tokenPayload = decodeTokenPayload(token);
-        
-        if (tokenPayload && tokenPayload.user_id) {
+      return next();
+    }
+
+    // 2. Try Supabase Auth (if configured)
+    if (supabaseAdmin?.auth) {
+      try {
+        const { data, error } = await supabaseAdmin.auth.getUser(token);
+        if (!error && data?.user) {
+          const user = data.user;
+          const meta = user.user_metadata || {};
           socket.user = {
-            uid: tokenPayload.user_id,
-            email: tokenPayload.email || 'unknown@example.com',
-            name: tokenPayload.name || tokenPayload.email?.split('@')[0] || 'User',
-            picture: tokenPayload.picture || null,
-            emailVerified: tokenPayload.email_verified || false
+            uid: user.id,
+            id: user.id,
+            email: user.email,
+            name: meta.full_name || meta.name || user.email?.split('@')[0] || 'User',
+            picture: meta.avatar_url || null,
+            emailVerified: Boolean(user.email_confirmed_at)
           };
-          next();
-        } else {
-          console.error('Could not extract user info from token');
-          next(new Error('Invalid authentication token'));
+          return next();
         }
-      } else {
-        console.error('Socket auth error:', firebaseError.message);
-        next(new Error('Invalid authentication token'));
+      } catch {
+        // Fall through
       }
     }
+
+    // 2. Try Clerk Auth if configured
+    if (process.env.CLERK_SECRET_KEY) {
+      try {
+        const clerkClient = createClerkClient({ secretKey: process.env.CLERK_SECRET_KEY });
+        const decoded = await verifyClerkToken(token, { secretKey: process.env.CLERK_SECRET_KEY });
+        const userId = decoded.userId || decoded.sub;
+        const user = await clerkClient.users.getUser(userId);
+        const email = user.emailAddresses.find(e => e.id === user.primaryEmailAddressId)?.emailAddress || user.emailAddresses[0]?.emailAddress;
+
+        socket.user = {
+          uid: user.id,
+          id: user.id,
+          email: email,
+          name: user.fullName || user.username || email?.split('@')[0],
+          picture: user.imageUrl,
+          emailVerified: true
+        };
+        return next();
+      } catch (clerkError) {
+        // Fall through to dev check
+      }
+    }
+
+    // 3. Dev bypass
+    if (process.env.ALLOW_DEV_SOCKET_AUTH === 'true' || (process.env.NODE_ENV === 'development' && process.env.DEV_BYPASS_AUTH === 'true')) {
+      console.warn('Authentication failed, using dev bypass');
+      socket.user = {
+        uid: 'dev-user-001',
+        id: 'dev-user-001',
+        email: 'dev@example.com',
+        name: 'User',
+        picture: null,
+        emailVerified: true
+      };
+      return next();
+    }
+
+    return next(new Error('Invalid authentication token'));
   } catch (error) {
     console.error('Socket middleware error:', error);
     next(new Error('Authentication failed'));
   }
 };
+
+export default socketAuthMiddleware;

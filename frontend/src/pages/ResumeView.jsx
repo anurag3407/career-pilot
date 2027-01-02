@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { useParams, Link, useNavigate } from 'react-router-dom'
 import { motion } from 'framer-motion'
 import toast from 'react-hot-toast'
@@ -6,24 +6,46 @@ import ReactMarkdown from 'react-markdown'
 import { resumeApi, enhanceApi } from '../services/api'
 import Button from '../components/Button'
 import Card from '../components/Card'
+import { SkeletonResumeView } from '../components/ui/Skeleton'
 import CustomSection from '../components/CustomSection'
 import { sectionsToMarkdown } from '../components/customSectionUtils'
 import { SkeletonList } from '../components/ui/Skeleton'
 import ResumeVersions from '../components/ResumeVersions'
 import AtsProgressChart from '../components/AtsProgressChart'
+import ResumeTranslator from '../components/resume/ResumeTranslator'
+import ResumeTailor from '../components/resume/ResumeTailor'
+import StructuredResumeEditor from '../components/resume/StructuredResumeEditor'
+import { buildResumePdf } from '../services/atsPdfExport'
+import { normalizeResumeData } from '../context/ResumeContext'
+import { markdownToStructured } from '../utils/resumeParser'
+import { Loader2, Edit3, Layers, Share2, Copy, Globe } from 'lucide-react'
+import html2canvas from 'html2canvas'
+
+/** Short, URL-safe token for public share links. */
+function makeShareToken() {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID().replace(/-/g, '').slice(0, 16)
+  }
+  return `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`
+}
 
 export default function ResumeView() {
   const { resumeId } = useParams()
   const navigate = useNavigate()
 
   const [resume, setResume] = useState(null)
-  const [loading, setLoading] = useState(false)
+  const [loading, setLoading] = useState(true)
   const [downloading, setDownloading] = useState(false)
+  const [downloadingImage, setDownloadingImage] = useState(false)
+  const [shareBusy, setShareBusy] = useState(false)
+  const [imageFormat, setImageFormat] = useState('png')
   const [activeTab, setActiveTab] = useState('preview') // 'preview' | 'versions' | 'ats'
   const [previewTab, setPreviewTab] = useState('enhanced') // 'enhanced' | 'original'
   const [scoreData, setScoreData] = useState(null)
   const [scoring, setScoring] = useState(false)
   const [scoringStep, setScoringStep] = useState(0)
+  const [fontFamily, setFontFamily] = useState("Poppins")
+  const [fontSize, setFontSize] = useState("Medium")
 
   useEffect(() => {
     let interval
@@ -36,8 +58,12 @@ export default function ResumeView() {
     }
     return () => clearInterval(interval)
   }, [scoring])
-  // ── Custom sections – persisted per-resume in localStorage ───────────────
+  // ── Custom sections ────────────────────────────────────────────────────────
+  // D1 is the source of truth. localStorage is kept only as a crash buffer and
+  // as a one-time migration source for sections authored before this change.
   const STORAGE_KEY = `resume_custom_sections_${resumeId}`
+  const sectionSaveTimer = useRef(null)
+  const pendingSections = useRef(null)
   const [customSections, setCustomSections] = useState(() => {
     try {
       const saved = localStorage.getItem(STORAGE_KEY)
@@ -47,14 +73,33 @@ export default function ResumeView() {
     }
   })
 
+  const persistSections = (sections) => {
+    resumeApi.update(resumeId, { customSections: sections }).catch(() => {
+      /* keep the local copy; the next edit retries the save */
+    })
+  }
+
   const handleSectionsChange = (sections) => {
     setCustomSections(sections)
+    setResume((prev) => (prev ? { ...prev, customSections: sections } : prev))
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(sections))
     } catch {
-      // storage quota exceeded – silently ignore
+      // storage quota exceeded – the D1 save below still runs
     }
+    pendingSections.current = sections
+    clearTimeout(sectionSaveTimer.current)
+    sectionSaveTimer.current = setTimeout(() => {
+      persistSections(sections)
+      pendingSections.current = null
+    }, 700)
   }
+
+  // Flush a pending edit when the user leaves the page.
+  useEffect(() => () => {
+    clearTimeout(sectionSaveTimer.current)
+    if (pendingSections.current) persistSections(pendingSections.current)
+  }, [resumeId])
 
   useEffect(() => {
     fetchResume()
@@ -63,10 +108,32 @@ export default function ResumeView() {
   const fetchResume = async () => {
     try {
       const response = await resumeApi.getById(resumeId)
-      setResume(response.data)
+      const record = response.data
+      setResume(record)
+
+      const serverSections = Array.isArray(record.customSections) ? record.customSections : []
+      if (serverSections.length) {
+        setCustomSections(serverSections)
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(serverSections))
+        } catch {
+          /* ignore quota errors */
+        }
+      } else {
+        // One-time migration of sections that were only ever stored locally.
+        try {
+          const legacy = JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]')
+          if (Array.isArray(legacy) && legacy.length) {
+            setCustomSections(legacy)
+            resumeApi.update(resumeId, { customSections: legacy }).catch(() => {})
+          }
+        } catch {
+          /* malformed local data – ignore */
+        }
+      }
 
       // Set default tab based on available content
-      if (!response.data.enhancedText) {
+      if (!record.enhancedText) {
         setPreviewTab('original')
       } else {
         setPreviewTab('enhanced')
@@ -90,9 +157,35 @@ export default function ResumeView() {
   }
 
   const handleDownloadPdf = async () => {
+    const toastId = toast.loading('Generating PDF…')
     try {
       setDownloading(true)
-      const blob = await resumeApi.downloadPdf(resumeId, previewTab)
+
+      let blob
+      let source = 'server'
+      try {
+        // Preferred when the optional Express backend is deployed: it renders
+        // the saved markdown server-side.
+        blob = await resumeApi.downloadPdf(resumeId, previewTab)
+      } catch (serverError) {
+        // Cloudflare-only deployments have no /api/download. Build a real
+        // text-layer PDF in the browser from the same structured document the
+        // templates use, rather than failing the download.
+        source = 'client'
+        const baseText = previewTab === 'enhanced'
+          ? (resume?.enhancedText || resume?.originalText || '')
+          : (resume?.originalText || '')
+        const base = resume?.structuredData || markdownToStructured(baseText, resume?.title)
+        const structured = normalizeResumeData({
+          ...base,
+          customSections: customSections.length ? customSections : base?.customSections,
+          sectionOrder: resume?.sectionOrder || base?.sectionOrder,
+        })
+        const { bytes } = buildResumePdf(structured, {
+          font: fontFamily === 'Times New Roman' ? 'times' : 'helvetica',
+        })
+        blob = new Blob([bytes], { type: 'application/pdf' })
+      }
 
       // Create download link
       const url = window.URL.createObjectURL(blob)
@@ -106,12 +199,105 @@ export default function ResumeView() {
       window.URL.revokeObjectURL(url)
       document.body.removeChild(a)
 
-      toast.success('PDF downloaded successfully!')
+      toast.success(
+        source === 'client'
+          ? 'PDF downloaded with a selectable ATS text layer'
+          : 'PDF downloaded successfully!',
+        { id: toastId },
+      )
     } catch (error) {
-      toast.error(error.message || 'Failed to download PDF')
+      toast.error(error.message || 'Failed to download PDF', { id: toastId })
     } finally {
       setDownloading(false)
     }
+  }
+
+  const handleToggleShare = async () => {
+    if (!resume) return
+    setShareBusy(true)
+    try {
+      if (resume.isPublic) {
+        await resumeApi.update(resumeId, { isPublic: false })
+        setResume((prev) => ({ ...prev, isPublic: false }))
+        toast.success('Share link disabled')
+        return
+      }
+
+      const shareToken = resume.shareToken || makeShareToken()
+      await resumeApi.update(resumeId, { isPublic: true, shareToken })
+      setResume((prev) => ({ ...prev, isPublic: true, shareToken }))
+      const url = `${window.location.origin}/shared/${shareToken}`
+      try {
+        await navigator.clipboard.writeText(url)
+        toast.success('Share link created and copied to clipboard')
+      } catch {
+        toast.success('Share link created')
+      }
+    } catch (error) {
+      toast.error(error.message || 'Failed to update sharing')
+    } finally {
+      setShareBusy(false)
+    }
+  }
+
+  const handleDownloadImage = async () => {
+    try {
+      setDownloadingImage(true)
+
+      const targetElement = document.querySelector('.resume-preview') || document.querySelector('pre.whitespace-pre-wrap')
+
+      if (!targetElement) {
+        toast.error('Resume preview not found')
+        return
+      }
+
+      toast.success(`Exporting resume as ${imageFormat.toUpperCase()}`)
+
+      const canvas = await html2canvas(targetElement, {
+        scale: 2,
+        useCORS: true,
+        backgroundColor: '#ffffff'
+      })
+
+      const dataUrl = canvas.toDataURL(`image/${imageFormat}`)
+
+      const a = document.createElement('a')
+      a.href = dataUrl
+      a.download = `${resume?.title || 'resume'}_${previewTab}.${imageFormat === 'jpeg' ? 'jpg' : 'png'}`
+      document.body.appendChild(a)
+      a.click()
+      document.body.removeChild(a)
+
+      toast.success('Image downloaded successfully!')
+    } catch (error) {
+      console.error('Image download failed:', error)
+      toast.error('Failed to download image')
+    } finally {
+      setDownloadingImage(false)
+    }
+  }
+
+  // Download the resume as plain text. Useful for ATS systems and quick
+  // copy-paste into other tools (LinkedIn, application portals, email).
+  const handleDownloadTxt = () => {
+    const text =
+      previewTab === 'enhanced'
+        ? resume?.enhancedText
+        : resume?.originalText
+    if (!text || !text.trim()) {
+      toast.error('No resume text to export')
+      return
+    }
+    const blob = new Blob([text], { type: 'text/plain;charset=utf-8' })
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = `${resume?.title || 'resume'}_${previewTab}.txt`
+    document.body.appendChild(a)
+    a.click()
+    document.body.removeChild(a)
+    URL.revokeObjectURL(url)
+    toast.success('Text file downloaded')
   }
 
   const handleAnalyzeResume = async () => {
@@ -190,37 +376,7 @@ export default function ResumeView() {
   }
 
   if (loading) {
-    return (
-      <div className="min-h-screen bg-background">
-        <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-          <motion.div
-            initial={{ opacity: 0, y: 10 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.4 }}
-            className="space-y-6"
-          >
-            {/* Header Skeleton */}
-            <div className="flex items-start justify-between mb-8">
-              <div className="space-y-2">
-                <div className="h-8 bg-muted rounded-lg w-1/2 animate-pulse" />
-                <div className="h-4 bg-muted rounded-lg w-1/3 animate-pulse" />
-              </div>
-              <div className="h-10 bg-muted rounded-lg w-32 animate-pulse" />
-            </div>
-
-            {/* Tabs Skeleton */}
-            <div className="flex gap-4 border-b border-border">
-              {[...Array(3)].map((_, i) => (
-                <div key={i} className="h-10 bg-muted rounded w-28 animate-pulse" />
-              ))}
-            </div>
-
-            {/* Content Skeleton */}
-            <SkeletonList count={5} />
-          </motion.div>
-        </div>
-      </div>
-    )
+    return <SkeletonResumeView />
   }
 
   return (
@@ -238,10 +394,23 @@ export default function ResumeView() {
             </p>
           </div>
           <div className="flex gap-2">
+            <Link 
+              to="/interview-prep" 
+              state={{ 
+                resumeId: resumeId, 
+                resumeText: resume?.enhancedText || resume?.originalText,
+                jobRole: resume?.jobRole
+              }}
+            >
+              <Button variant="secondary">Practice Interview</Button>
+            </Link>
             <Link to={`/enhance/${resumeId}`}>
               <Button variant="primary">
                 {resume?.enhancedText ? 'Re-enhance' : 'Enhance'}
               </Button>
+            </Link>
+            <Link to={`/resume-templates?resumeId=${resumeId}`}>
+              <Button variant="secondary">Templates</Button>
             </Link>
             <Link to="/dashboard">
               <Button variant="outline">Back to Dashboard</Button>
@@ -260,6 +429,15 @@ export default function ResumeView() {
                 }`}
             >
               Resume Preview
+            </button>
+            <button
+              onClick={() => setActiveTab('edit')}
+              className={`pb-4 text-sm font-semibold border-b-2 transition-all cursor-pointer ${activeTab === 'edit'
+                  ? 'border-primary text-primary'
+                  : 'border-transparent text-muted-foreground hover:text-foreground'
+                }`}
+            >
+              Structured Editor
             </button>
             <button
               onClick={() => setActiveTab('versions')}
@@ -312,14 +490,137 @@ export default function ResumeView() {
                     </div>
                   )}
                 </div>
+                <div className="mb-4 flex gap-4">
+  <div>
+    <label className="block text-sm mb-1">Font Family</label>
+    <select
+      value={fontFamily}
+      onChange={(e) => setFontFamily(e.target.value)}
+      className="border rounded px-2 py-1"
+    >
+      <option value="Poppins">Poppins</option>
+      <option value="Arial">Arial</option>
+      <option value="Times New Roman">Times New Roman</option>
+    </select>
+  </div>
+
+  <div>
+    <label className="block text-sm mb-1">Font Size</label>
+    <select
+      value={fontSize}
+      onChange={(e) => setFontSize(e.target.value)}
+      className="border rounded px-2 py-1"
+    >
+      <option value="Small">Small</option>
+      <option value="Medium">Medium</option>
+      <option value="Large">Large</option>
+    </select>
+  </div>
+
+  <div>
+    <label className="block text-sm mb-1">Image Format</label>
+    <select
+      value={imageFormat}
+      onChange={(e) => setImageFormat(e.target.value)}
+      className="border rounded px-2 py-1"
+    >
+      <option value="png">PNG</option>
+      <option value="jpeg">JPEG</option>
+    </select>
+  </div>
+</div>
                 <div className="flex gap-2 flex-wrap">
+                 <Button
+  variant="primary"
+  onClick={handleDownloadPdf}
+  disabled={downloading}
+>
+  {downloading ? (
+    <div className="flex items-center gap-2">
+      <Loader2 className="w-4 h-4 animate-spin" />
+      Generating PDF...
+    </div>
+  ) : (
+    'Download PDF'
+  )}
+</Button>
                   <Button
                     variant="primary"
-                    onClick={handleDownloadPdf}
-                    disabled={downloading}
+                    onClick={handleDownloadImage}
+                    disabled={downloadingImage}
                   >
-                    {downloading ? 'Downloading...' : 'Download PDF'}
+                    {downloadingImage ? (
+                      <div className="flex items-center gap-2">
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                        Generating Image...
+                      </div>
+                    ) : (
+                      'Download as Image'
+                    )}
                   </Button>
+                  <Button
+                    variant="outline"
+                    onClick={handleDownloadTxt}
+                  >
+                    Download .txt
+                  </Button>
+                  <Button
+                    variant="outline"
+                    onClick={handleToggleShare}
+                    disabled={shareBusy}
+                  >
+                    {shareBusy ? (
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                    ) : (
+                      <Share2 className="w-4 h-4" />
+                    )}
+                    {resume?.isPublic ? 'Sharing on' : 'Share'}
+                  </Button>
+                  {resume?.isPublic && resume?.shareToken && (
+                    <div className="w-full mt-1 flex flex-wrap items-center gap-2 rounded-lg border border-border bg-muted/40 px-3 py-2">
+                      <Globe className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
+                      <input
+                        readOnly
+                        aria-label="Public share link"
+                        value={`${window.location.origin}/shared/${resume.shareToken}`}
+                        onFocus={(e) => e.target.select()}
+                        className="flex-1 min-w-[220px] bg-transparent text-xs text-foreground outline-none"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => handleCopy(`${window.location.origin}/shared/${resume.shareToken}`)}
+                        className="inline-flex items-center gap-1 rounded-md border border-border bg-background px-2 py-1 text-xs font-medium text-foreground hover:bg-muted"
+                      >
+                        <Copy className="w-3 h-3" /> Copy
+                      </button>
+                    </div>
+                  )}
+                  <ResumeTranslator
+                    resumeText={
+                      previewTab === 'enhanced'
+                        ? resume?.enhancedText
+                        : resume?.originalText
+                    }
+                    onTranslated={(text) => {
+                      // Update the in-memory copy so the user can immediately
+                      // download the translation or copy it. The persisted
+                      // resume on the server is unchanged.
+                      setResume(prev => ({ ...(prev || {}), enhancedText: text }))
+                      toast.success('Preview updated to translated version')
+                    }}
+                  />
+                  <ResumeTailor
+                    resumeText={
+                      previewTab === 'enhanced'
+                        ? resume?.enhancedText
+                        : resume?.originalText
+                    }
+                    jobRole={resume?.jobRole}
+                    onTailored={(text) => {
+                      setResume(prev => ({ ...(prev || {}), enhancedText: text }))
+                      toast.success('Resume tailored to this job')
+                    }}
+                  />
                   <Button
                     variant="primary"
                     onClick={handleAnalyzeResume}
@@ -358,7 +659,13 @@ export default function ResumeView() {
 
               <div className="bg-card border border-border/40 rounded-lg p-6 min-h-96 overflow-auto shadow-lg" style={{ maxWidth: '210mm', margin: '0 auto' }}>
                 {previewTab === 'enhanced' && resume?.enhancedText ? (
-                  <div className="resume-preview max-w-none text-foreground text-sm leading-tight">
+                  <div
+                    className="resume-preview max-w-none text-foreground text-sm leading-tight"
+                    style={{
+                      fontFamily: fontFamily === 'Times New Roman' ? 'Georgia, "Times New Roman", serif' : fontFamily,
+                      fontSize: fontSize === 'Small' ? '12px' : fontSize === 'Large' ? '16px' : '14px',
+                    }}
+                  >
                     <ReactMarkdown
                       components={{
                         h1: ({ node, ...props }) => (
@@ -589,6 +896,23 @@ export default function ResumeView() {
               />
             </Card>
           </div>
+        )}
+
+        {activeTab === 'edit' && (
+          <StructuredResumeEditor
+            resume={resume}
+            onSaveSuccess={(updatedData, updatedMd) => {
+              setResume((prev) => ({
+                ...prev,
+                structuredData: updatedData,
+                enhancedText: updatedMd,
+                originalText: prev?.originalText || updatedMd,
+                sectionOrder: updatedData.sectionOrder || prev?.sectionOrder,
+                customSections: updatedData.customSections || prev?.customSections,
+              }))
+              toast.success('Resume saved successfully!')
+            }}
+          />
         )}
 
         {activeTab === 'versions' && (

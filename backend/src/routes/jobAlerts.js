@@ -1,5 +1,5 @@
 import express from 'express';
-import { verifyToken } from '../middleware/auth.js';
+import { verifyToken, adminOnly } from '../middleware/auth.js';
 import { asyncHandler, ApiError } from '../middleware/errorHandler.js';
 import JobAlert from '../models/JobAlert.model.js';
 import NotificationLog from '../models/NotificationLog.model.js';
@@ -7,10 +7,14 @@ import { triggerAlertCheck, processAlert } from '../services/jobFetcher.js';
 import { getQueueStats, getQueue, emptyQueue } from '../services/jobAlertQueue.js';
 import { displayQueueStatus, clearQueue, getFailedJobsInfo } from '../utils/queueManager.js';
 import { 
-    saveJobAlertToFirebase, 
-    deleteJobAlertFromFirebase,
-    saveUserToFirebase 
-} from '../services/firebaseDataService.js';
+    saveJobAlertToAppwrite, 
+    deleteJobAlertFromAppwrite,
+    saveUserToAppwrite 
+} from '../services/appwriteDataService.js';
+import {
+    saveJobAlertToSupabase,
+    deleteJobAlertFromSupabase
+} from '../services/supabaseDataService.js';
 import { validate } from '../middleware/validate.js';
 import { createJobAlertSchema, updateJobAlertSchema } from '../schemas/jobAlerts.schema.js';
 
@@ -125,11 +129,11 @@ router.post('/', verifyToken, validate(createJobAlertSchema), asyncHandler(async
     }
 
     try {
-        await saveUserToFirebase({
-            uid: userId,
-            email: userEmail,
-            displayName: userName,
-            ...req.user
+        await saveUserToAppwrite({
+            uid: req.user.uid,
+            email: req.user.email,
+            name: req.user.name,
+            picture: req.user.picture
         });
     } catch (fbError) {
         console.warn('⚠️  Could not save user to Firebase:', fbError.message);
@@ -176,11 +180,16 @@ router.post('/', verifyToken, validate(createJobAlertSchema), asyncHandler(async
         isActive: true
     });
 
-    // Save to Firebase
+    // Save to Firebase / Supabase
     try {
-        await saveJobAlertToFirebase(alert.toObject());
+        await saveJobAlertToAppwrite(alert.toObject());
     } catch (fbError) {
-        console.warn('⚠️  Could not save alert to Firebase:', fbError.message);
+        console.warn('⚠️  Could not save alert to Appwrite:', fbError.message);
+    }
+    try {
+        await saveJobAlertToSupabase(alert.toObject());
+    } catch (supaErr) {
+        console.warn('⚠️  Could not save alert to Supabase:', supaErr.message);
     }
 
     res.status(201).json({
@@ -227,11 +236,16 @@ router.put('/:id', verifyToken, validate(updateJobAlertSchema), asyncHandler(asy
 
     await alert.save();
 
-    // Update in Firebase
+    // Update in Appwrite / Supabase
     try {
-        await saveJobAlertToFirebase(alert.toObject());
+        await saveJobAlertToAppwrite(alert.toObject());
     } catch (fbError) {
-        console.warn('⚠️  Could not update alert in Firebase:', fbError.message);
+        console.warn('⚠️  Could not update alert in Appwrite:', fbError.message);
+    }
+    try {
+        await saveJobAlertToSupabase(alert.toObject());
+    } catch (supaErr) {
+        console.warn('⚠️  Could not update alert in Supabase:', supaErr.message);
     }
 
     res.json({
@@ -255,11 +269,16 @@ router.delete('/:id', verifyToken, asyncHandler(async (req, res) => {
         throw new ApiError(404, 'Job alert not found');
     }
 
-    // Delete from Firebase
+    // Delete from Appwrite / Supabase
     try {
-        await deleteJobAlertFromFirebase(id);
+        await deleteJobAlertFromAppwrite(id);
     } catch (fbError) {
-        console.warn('⚠️  Could not delete alert from Firebase:', fbError.message);
+        console.warn('⚠️  Could not delete alert from Appwrite:', fbError.message);
+    }
+    try {
+        await deleteJobAlertFromSupabase(id);
+    } catch (supaErr) {
+        console.warn('⚠️  Could not delete alert from Supabase:', supaErr.message);
     }
 
     // Optionally clean up notification logs
@@ -368,7 +387,7 @@ if (enableDebugRoutes) {
      * GET /api/job-alerts/debug/queue-status
      * Debug endpoint to check queue and worker status
      */
-    router.get('/debug/queue-status', verifyToken, asyncHandler(async (req, res) => {
+    router.get('/debug/queue-status', verifyToken, adminOnly, asyncHandler(async (req, res) => {
         const queue = getQueue();
         const stats = await getQueueStats();
         
@@ -407,10 +426,10 @@ if (enableDebugRoutes) {
      * POST /api/job-alerts/debug/process-now
      * Debug endpoint to manually process all active alerts immediately
      */
-    router.post('/debug/process-now', verifyToken, asyncHandler(async (req, res) => {
+    router.post('/debug/process-now', verifyToken, adminOnly, asyncHandler(async (req, res) => {
         const alerts = await JobAlert.find({ 
             isActive: true,
-            userEmail: { $exists: true, $ne: '', $ne: null }
+            userEmail: { $exists: true, $nin: ['', null] }
         }).lean();
         
         console.log(`\n🔧 DEBUG: Manually processing ${alerts.length} alerts...`);
@@ -448,7 +467,7 @@ if (enableDebugRoutes) {
      * POST /api/job-alerts/debug/empty-queue
      * Empty all jobs from Redis queue with detailed reporting
      */
-    router.post('/debug/empty-queue', verifyToken, asyncHandler(async (req, res) => {
+    router.post('/debug/empty-queue', verifyToken, adminOnly, asyncHandler(async (req, res) => {
         console.log('\n🗑️  Request to empty Redis queue received...');
         
         const result = await clearQueue();
@@ -464,7 +483,7 @@ if (enableDebugRoutes) {
      * GET /api/job-alerts/debug/queue-details
      * Get detailed queue status with visual formatting
      */
-    router.get('/debug/queue-details', verifyToken, asyncHandler(async (req, res) => {
+    router.get('/debug/queue-details', verifyToken, adminOnly, asyncHandler(async (req, res) => {
         const stats = await displayQueueStatus();
         const failedJobs = await getFailedJobsInfo();
         

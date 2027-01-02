@@ -1,3 +1,4 @@
+
 import { useEffect, useRef, useState } from "react";
 import { Sparkles, Zap, Triangle, Hexagon, Star } from "lucide-react";
  
@@ -502,8 +503,3 @@ export default function PrismEffect({ name = "Alex Rivera", title = "Creative De
         }}
       />
     </section>
-  );
-}
- 
-
-

@@ -1,38 +1,26 @@
 import { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { X, Globe, Copy, Check, ExternalLink, Loader2, Sparkles, AlertCircle, Terminal } from 'lucide-react';
+import { X, Globe, Copy, Check, ExternalLink, Loader2, Sparkles, AlertCircle, Edit3 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import confetti from 'canvas-confetti';
-import { auth } from '../../config/firebase';
+
+import { portfolioApi } from '../../services/api';
+
 
 // Hey there, code reviewer or fellow builder!
 // We defined some custom metadata here for each hosting platform.
 // Adding a "tag" adds that handcrafted touch that makes standard cards feel alive.
 const PROVIDERS = [
+  { id: 'cloudflare', name: 'Cloudflare Pages', desc: 'Deploy directly to your own Cloudflare account free with global CDN.', icon: '☁️', tag: 'RECOMMENDED', needsToken: true },
   { id: 'github', name: 'GitHub Pages', desc: 'Deploy to your GitHub account repository free.', icon: '⚡', tag: 'EASY & FREE', needsToken: true },
-  { id: 'cloudflare', name: 'Cloudflare Pages', desc: 'Fast, secure hosting with global CDN.', icon: '☁️', tag: 'RECOMMENDED', needsToken: false },
   { id: 'netlify', name: 'Netlify', desc: 'Instant serverless deploys and form handling.', icon: '◈', tag: 'STABLE', needsToken: true },
 ];
 
-// High fidelity build console log stream.
-// Standard boring spinning circles look too AI-generated. A developer terminal
-// streaming realistic telemetry lines makes this flow look incredibly bespoke.
-const BUILD_LOGS = [
-  { text: "⚡ npm run build:portfolio --minify=esbuild", type: "command" },
-  { text: "vite v7.3.3 building client environment for production...", type: "info" },
-  { text: "(node:8240) [DEP0040] DeprecationWarning: The punycode module is deprecated.", type: "warn" },
-  { text: "✓ 284 modules transformed and tree-shaken.", type: "success" },
-  { text: "rendering chunks & compiling routes...", type: "info" },
-  { text: "dist/index.html                     1.32 kB │ gzip:   0.66 kB", type: "log" },
-  { text: "dist/assets/index-CJMNWdNk.css    143.95 kB │ gzip:  19.09 kB", type: "log" },
-  { text: "dist/assets/index-B55MMtHS.js   1868.60 kB │ gzip: 571.47 kB", type: "log" },
-  { text: "✓ production bundle successfully built in 1.84s", type: "success" },
-  { text: "🚀 initializing handshake with deployment edge gateway...", type: "info" },
-  { text: "✓ secure token handshake with edge: 100% verified", type: "success" },
-  { text: "uploading static assets to globally distributed CDN...", type: "info" },
-  { text: "caching files across 280+ POPs worldwide...", type: "info" },
-  { text: "configuring DNS subdomains and securing SSL/TLS...", type: "info" },
-  { text: "✓ pipeline deployment successfully finalized!", type: "success" }
+const DEPLOY_STAGES = [
+  'Validating portfolio content',
+  'Generating production files',
+  'Uploading assets',
+  'Publishing your site',
 ];
 
 function TokenStatusChip({ status }) {
@@ -45,98 +33,76 @@ function TokenStatusChip({ status }) {
     );
   }
   if (status.valid) {
+    const label = status.accountName ? `✓ ${status.accountName.split("'")[0]}` : '✓ connected';
     return (
-      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-mono font-bold bg-emerald-500/10 text-emerald-400 border border-emerald-500/30">
-        ✓ connected
+      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-mono font-bold bg-emerald-500/10 text-emerald-400 border border-emerald-500/30" title={status.accountName || 'Connected'}>
+        {label}
       </span>
     );
   }
   return (
     <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-mono font-bold bg-rose-500/10 text-rose-400 border border-rose-500/30" title={status.reason}>
-      ✕ invalid
+      <AlertCircle className="w-2.5 h-2.5" /> failed
     </span>
   );
 }
 
-export default function DeployModal({ isOpen, onClose, portfolioTitle = "My Portfolio" }) {
+export default function DeployModal({ isOpen, onClose, portfolioTitle = "My Portfolio", templateId = "default", theme = "minimal", aiDraft, onDeploySuccess, onEditContent }) {
   // Step workflow: select -> loading -> success -> error
   const [step, setStep] = useState('select');
   const [selectedProvider, setSelectedProvider] = useState('cloudflare'); // default to recommended Cloudflare
-  const [visibleLogs, setVisibleLogs] = useState([]);
   const [deployedUrl, setDeployedUrl] = useState('');
   const [copied, setCopied] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
 
+  // Identity state
+  const [userName, setUserName] = useState(aiDraft?.personal?.name || aiDraft?.hero?.subtitle || '');
+  const [userTitle, setUserTitle] = useState(aiDraft?.personal?.title || aiDraft?.hero?.title || '');
+  const [userEmail, setUserEmail] = useState(aiDraft?.personal?.email || aiDraft?.socials?.email || '');
+
+  useEffect(() => {
+    if (aiDraft?.personal?.name || aiDraft?.hero?.subtitle) {
+      setUserName(aiDraft.personal?.name || aiDraft.hero?.subtitle);
+    }
+    if (aiDraft?.personal?.title || aiDraft?.hero?.title) {
+      setUserTitle(aiDraft.personal?.title || aiDraft.hero?.title);
+    }
+    if (aiDraft?.personal?.email || aiDraft?.socials?.email) {
+      setUserEmail(aiDraft.personal?.email || aiDraft.socials?.email);
+    }
+  }, [aiDraft]);
+
   // Token validation state — one entry per provider that needs a user-supplied token
-  const [tokenInputs, setTokenInputs] = useState({ github: '', netlify: '' });
+  const [tokenInputs, setTokenInputs] = useState(() => ({
+    cloudflare: (typeof window !== 'undefined' && localStorage.getItem('cp_cf_token')) || '',
+    github: (typeof window !== 'undefined' && localStorage.getItem('cp_gh_token')) || '',
+    netlify: (typeof window !== 'undefined' && localStorage.getItem('cp_nf_token')) || '',
+  }));
   const [tokenStatuses, setTokenStatuses] = useState({});
+  const autoCheckedRef = useRef({});
 
   // Refs for tracking async operations.
   // Crucial UX fix: If a user closes the modal before the deployment simulator finishes,
   // we MUST cancel all timeouts to avoid state updates on unmounted components (memory leaks).
   const logTimerRef = useRef(null);
   const confettiIntervalRef = useRef(null);
-  const deployTimeoutRef = useRef(null);
-  const terminalEndRef = useRef(null);
+  const deployRequestIdRef = useRef(0);
 
   // Clear timers/confetti on unmount to keep everything clean and prevent leakages
   useEffect(() => {
-    return () => {
-      if (logTimerRef.current) clearTimeout(logTimerRef.current);
-      if (confettiIntervalRef.current) clearInterval(confettiIntervalRef.current);
-      if (deployTimeoutRef.current) clearTimeout(deployTimeoutRef.current);
-      confetti.reset();
-    };
-  }, []);
-
-  // Handle auto-scrolling to the bottom of our retro build terminal
-  useEffect(() => {
-    if (terminalEndRef.current) {
-      terminalEndRef.current.scrollIntoView({ behavior: 'smooth' });
+  return () => {
+    if (confettiIntervalRef.current) {
+      clearInterval(confettiIntervalRef.current);
+      confettiIntervalRef.current = null;
     }
-  }, [visibleLogs]);
 
-  // Telemetry stream generator for the build terminal
-  useEffect(() => {
-    if (step === 'loading') {
-      setVisibleLogs([]);
-      let logIndex = 0;
+    confetti.reset();
+  };
+}, []);
 
-      const streamLogs = () => {
-        if (logIndex < BUILD_LOGS.length) {
-          const timestamp = new Date().toTimeString().split(' ')[0];
-          const nextLog = {
-            ...BUILD_LOGS[logIndex],
-            timestamp
-          };
-          setVisibleLogs(prev => [...prev, nextLog]);
-          logIndex++;
-          // Stagger each log by roughly 220ms so it completes within the 3.5s simulation window
-          logTimerRef.current = setTimeout(streamLogs, 220);
-        }
-      };
-
-      streamLogs();
-    } else {
-      if (logTimerRef.current) {
-        clearTimeout(logTimerRef.current);
-        logTimerRef.current = null;
-      }
-    }
-  }, [step]);
-
-  /**
-   * Confetti Burst Celebration!
-   * We set the origin coordinate to (0.2, 0.8) so the confetti bursts frame the modal
-   * beautifully on the sides, instead of bursting directly over the main actions
-   * (which blocks the user's cursor from clicking "View Portfolio"). UX gotcha solved!
-   */
   const triggerConfetti = () => {
-    const duration = 3000;
+    const duration = 2000;
     const animationEnd = Date.now() + duration;
-    const defaults = { startVelocity: 30, spread: 360, ticks: 60, zIndex: 9999 };
-
-    const randomInRange = (min, max) => Math.random() * (max - min) + min;
 
     confettiIntervalRef.current = setInterval(() => {
       const timeLeft = animationEnd - Date.now();
@@ -147,17 +113,12 @@ export default function DeployModal({ isOpen, onClose, portfolioTitle = "My Port
         return;
       }
 
-      const particleCount = 50 * (timeLeft / duration);
-
       confetti({
-        ...defaults,
-        particleCount,
-        origin: { x: randomInRange(0.1, 0.3), y: Math.random() - 0.2 }
-      });
-      confetti({
-        ...defaults,
-        particleCount,
-        origin: { x: randomInRange(0.7, 0.9), y: Math.random() - 0.2 }
+        particleCount: 35 * (timeLeft / duration),
+        spread: 65,
+        startVelocity: 28,
+        ticks: 70,
+        origin: { x: 0.5, y: 0.25 },
       });
     }, 250);
   };
@@ -166,32 +127,25 @@ export default function DeployModal({ isOpen, onClose, portfolioTitle = "My Port
    * Validates a provider token against the backend before allowing deployment.
    * Never caches the result — each call makes a fresh API request.
    */
-  const handleCheckToken = async (providerId) => {
+  const handleCheckToken = async (providerId, customToken) => {
     setTokenStatuses((prev) => ({ ...prev, [providerId]: 'checking' }));
     try {
-      const user = auth.currentUser;
-      if (!user) throw new Error('Not authenticated');
-      const idToken = await user.getIdToken();
-
       const provider = PROVIDERS.find((p) => p.id === providerId);
-      const res = await fetch('/api/portfolio/validate-token', {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${idToken}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          provider: providerId,
-          token: provider?.needsToken ? tokenInputs[providerId] : undefined,
-        }),
-      });
-
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Request failed');
+      const tokenValue = customToken !== undefined ? customToken : (tokenInputs[providerId] || '');
+      const data = await portfolioApi.validateDeployToken(
+        providerId,
+        provider?.needsToken ? tokenValue : undefined,
+      );
       setTokenStatuses((prev) => ({ ...prev, [providerId]: data }));
 
       if (data.valid) {
-        toast.success(`${PROVIDERS.find((p) => p.id === providerId)?.name} token verified!`);
+        if (typeof window !== 'undefined' && tokenValue) {
+          const keyMap = { cloudflare: 'cp_cf_token', github: 'cp_gh_token', netlify: 'cp_nf_token' };
+          if (keyMap[providerId]) {
+            localStorage.setItem(keyMap[providerId], tokenValue);
+          }
+        }
+        toast.success(`${provider?.name || 'Provider'} token verified!`);
       } else {
         toast.error(data.reason || 'Token is invalid.');
       }
@@ -201,44 +155,71 @@ export default function DeployModal({ isOpen, onClose, portfolioTitle = "My Port
     }
   };
 
-  /**
-   * Simulates the build & publish loop.
-   * 3.5 seconds gives the user just enough time to watch the build terminal telemetry.
-   * A 92% success rate keeps simulation organic and realistic.
-   */
-  const handleDeploy = () => {
+  // Auto-validate saved tokens on open if available
+  useEffect(() => {
+    if (isOpen && selectedProvider && tokenInputs[selectedProvider] && !autoCheckedRef.current[selectedProvider]) {
+      autoCheckedRef.current[selectedProvider] = true;
+      handleCheckToken(selectedProvider, tokenInputs[selectedProvider]);
+    }
+  }, [isOpen, selectedProvider]);
+
+  const handleDeploy = async () => {
+    const requestId = ++deployRequestIdRef.current;
     setStep('loading');
 
-    deployTimeoutRef.current = setTimeout(() => {
-      const isSuccess = Math.random() < 0.92;
+    const slug =
+      portfolioTitle
+        .toLowerCase()
+        .replace(/[^a-z0-9]/g, '-')
+        .replace(/-+/g, '-')
+        .replace(/^-|-$/g, '') || 'portfolio';
 
-      if (isSuccess) {
-        // Generate a fun mock live domain name
-        const username = "portfolio-" + Math.floor(Math.random() * 899 + 100);
-        // Robust regex sanitization: replaces special characters with dashes, collapses multiple consecutive
-        // dashes, strips leading/trailing dashes, and provides a default fallback if the title is purely symbols.
-        const slug = portfolioTitle
-          .toLowerCase()
-          .replace(/[^a-z0-9]/g, '-')
-          .replace(/-+/g, '-')
-          .replace(/^-|-$/g, '') || 'portfolio';
+    const sectionsPayload = {
+      ...(aiDraft || {}),
+      personal: {
+        ...(aiDraft?.personal || {}),
+        name: userName || aiDraft?.personal?.name || portfolioTitle || 'Portfolio',
+        title: userTitle || aiDraft?.personal?.title || '',
+        email: userEmail || aiDraft?.personal?.email || '',
+      },
+      hero: {
+        ...(aiDraft?.hero || {}),
+        subtitle: userName || aiDraft?.hero?.subtitle || portfolioTitle || 'Portfolio',
+        title: userTitle || aiDraft?.hero?.title || '',
+      },
+      socials: {
+        ...(aiDraft?.socials || {}),
+        ...(userEmail ? { email: userEmail } : {}),
+      },
+    };
 
-        const url = selectedProvider === 'github'
-          ? `https://${username}.github.io/${slug}`
-          : selectedProvider === 'cloudflare'
-            ? `https://${slug}.pages.dev`
-            : `https://${slug}.netlify.app`;
+    try {
+      const result = await portfolioApi.deploy({
+        slug,
+        sections: sectionsPayload,
+        templateId,
+        theme,
+        title: portfolioTitle,
+        provider: selectedProvider,
+        token: tokenInputs[selectedProvider] || undefined,
+      });
 
-        setDeployedUrl(url);
-        setStep('success');
-        triggerConfetti();
-        toast.success('Banzai! Your portfolio is live! 🚀');
-      } else {
-        setErrorMessage('Network timeout: edge pipeline rejected file uploads due to temporary rate-limiting.');
-        setStep('error');
-        toast.error('Build pipeline failed.');
-      }
-    }, 3600); // slightly offset from 3.5s to finish telemetry stream naturally
+      if (deployRequestIdRef.current !== requestId) return;
+
+      const liveUrl = result.data?.url;
+      if (!liveUrl) throw new Error('The provider did not return a published URL.');
+
+      setDeployedUrl(liveUrl);
+      setStep('success');
+      triggerConfetti();
+      toast.success('Your portfolio is live.');
+      if (onDeploySuccess) onDeploySuccess();
+    } catch (err) {
+      if (deployRequestIdRef.current !== requestId) return;
+      setErrorMessage(err.message || 'Deployment failed. Please try again.');
+      setStep('error');
+      toast.error('Deployment failed.');
+    }
   };
 
   const handleCopyLink = async () => {
@@ -246,33 +227,62 @@ export default function DeployModal({ isOpen, onClose, portfolioTitle = "My Port
     try {
       await navigator.clipboard.writeText(deployedUrl);
       setCopied(true);
-      toast.success('Link copied! Go share your craft. 📋');
+      toast.success('Link copied.');
       setTimeout(() => setCopied(false), 2000);
-    } catch (err) {
-      console.error('Failed to copy: ', err);
+    } catch {
       toast.error('Failed to copy to clipboard.');
     }
   };
 
-  const handleClose = () => {
+  const handleCancelDeploy = () => {
+    deployRequestIdRef.current += 1;
     setStep('select');
-    setDeployedUrl('');
-    setErrorMessage('');
-    if (confettiIntervalRef.current) {
-      clearInterval(confettiIntervalRef.current);
-      confettiIntervalRef.current = null;
-    }
-    if (deployTimeoutRef.current) {
-      clearTimeout(deployTimeoutRef.current);
-      deployTimeoutRef.current = null;
-    }
-    confetti.reset();
-    onClose();
+    toast('Deployment was closed. The publish request may continue if it already reached the provider.', {
+      icon: 'ℹ️',
+    });
   };
+
+  const handleClose = () => {
+  deployRequestIdRef.current += 1;
+  setStep('select');
+  setDeployedUrl('');
+  setErrorMessage('');
+
+  if (confettiIntervalRef.current) {
+    clearInterval(confettiIntervalRef.current);
+    confettiIntervalRef.current = null;
+  }
+
+  confetti.reset();
+  onClose();
+};
 
   // Deploy button is enabled only when the selected provider's token is validated
   const selectedProviderMeta = PROVIDERS.find((p) => p.id === selectedProvider);
   const isTokenValidated = !selectedProviderMeta?.needsToken || tokenStatuses[selectedProvider]?.valid === true;
+
+  const seoChecks = [
+  {
+    label: "Portfolio Title",
+    passed: portfolioTitle && portfolioTitle.trim().length > 5,
+  },
+  {
+    label: "Template Selected",
+    passed: templateId && templateId !== "default",
+  },
+  {
+    label: "Portfolio Content",
+    passed: aiDraft && Object.keys(aiDraft).length > 0,
+  },
+  {
+    label: "SEO Friendly Title",
+    passed: portfolioTitle?.length >= 10,
+  },
+];
+
+const seoScore = Math.round(
+  (seoChecks.filter((item) => item.passed).length / seoChecks.length) * 100
+);
 
   if (!isOpen) return null;
 
@@ -302,7 +312,7 @@ export default function DeployModal({ isOpen, onClose, portfolioTitle = "My Port
         >
           {/* Tilted Asymmetrical Hand-crafted Ribbon Stamp */}
           <div className="absolute -top-1 -right-1 bg-amber-500 text-zinc-950 text-[9px] font-bold font-mono px-3 py-1 rounded-bl-xl shadow-md uppercase tracking-wider select-none rotate-1 border-b border-l border-amber-600">
-            Engine v2.1
+            Production publish
           </div>
 
           {/* Header */}
@@ -340,8 +350,49 @@ export default function DeployModal({ isOpen, onClose, portfolioTitle = "My Port
                   className="space-y-5"
                 >
                   <p className="text-xs text-zinc-400 text-left leading-relaxed">
-                    Choose your cloud deployment target. We will compile your clean production assets, bundle stylesheets, and provision a live SSL subdomain.
+                    <div className="flex items-center gap-2">
+  <span className="px-3 py-1 rounded-full bg-indigo-500/10 border border-indigo-500/30 text-indigo-400 text-[10px] font-bold uppercase">
+    Readiness Score: {seoScore}%
+  </span>
+</div>
+                    
+                    Choose your publishing provider. CareerPilot generates a standalone portfolio site, then publishes it to your selected provider.
                   </p>
+
+                  {/* Deploy Identity Card */}
+                  <div className="p-3.5 bg-zinc-950/60 border border-zinc-800 rounded-2xl text-left space-y-2">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-zinc-400">
+                        Publishing As
+                      </span>
+                      {onEditContent && (
+                        <button
+                          type="button"
+                          onClick={onEditContent}
+                          className="text-[10px] text-indigo-400 hover:text-indigo-300 font-semibold flex items-center gap-1 cursor-pointer"
+                        >
+                          <Edit3 className="w-3 h-3" />
+                          Edit full content
+                        </button>
+                      )}
+                    </div>
+                    <div className="grid grid-cols-2 gap-2">
+                      <input
+                        type="text"
+                        value={userName}
+                        onChange={(e) => setUserName(e.target.value)}
+                        placeholder="Your Full Name"
+                        className="w-full px-2.5 py-1.5 text-xs bg-zinc-900 border border-zinc-800 rounded-lg text-zinc-100 placeholder:text-zinc-600 focus:outline-none focus:border-indigo-500 font-medium"
+                      />
+                      <input
+                        type="text"
+                        value={userTitle}
+                        onChange={(e) => setUserTitle(e.target.value)}
+                        placeholder="Professional Title"
+                        className="w-full px-2.5 py-1.5 text-xs bg-zinc-900 border border-zinc-800 rounded-lg text-zinc-100 placeholder:text-zinc-600 focus:outline-none focus:border-indigo-500 font-medium"
+                      />
+                    </div>
+                  </div>
 
                   {/* Provider Cards */}
                   <div className="space-y-2.5">
@@ -389,28 +440,74 @@ export default function DeployModal({ isOpen, onClose, portfolioTitle = "My Port
 
                           {/* Token input + check button — shown only when this provider is selected and needs a token */}
                           {isSelected && provider.needsToken && (
-                            <div className="px-4 pb-4 flex gap-2" onClick={(e) => e.stopPropagation()}>
-                              <input
-                                type="password"
-                                placeholder={`Paste your ${provider.name} token…`}
-                                value={tokenInputs[provider.id] ?? ''}
-                                onChange={(e) =>
-                                  setTokenInputs((prev) => ({ ...prev, [provider.id]: e.target.value }))
-                                }
-                                className="flex-1 text-xs rounded-xl border border-zinc-700 bg-zinc-800 text-zinc-100 placeholder-zinc-500 px-3 py-2 focus:outline-none focus:ring-2 focus:ring-indigo-500/40"
-                              />
-                              <button
-                                type="button"
-                                disabled={!tokenInputs[provider.id] || tokenStatus === 'checking'}
-                                onClick={() => handleCheckToken(provider.id)}
-                                className="text-[10px] font-bold font-mono px-3 py-2 rounded-xl bg-indigo-600/20 border border-indigo-500/30 text-indigo-400 hover:bg-indigo-600/30 disabled:opacity-40 disabled:cursor-not-allowed transition-colors whitespace-nowrap"
-                              >
-                                Check
-                              </button>
+                            <div className="px-4 pb-4 space-y-2.5" onClick={(e) => e.stopPropagation()}>
+                              <div className="flex gap-2">
+                                <input
+                                  type="password"
+                                  placeholder={`Paste your ${provider.name} token…`}
+                                  value={tokenInputs[provider.id] ?? ''}
+                                  onChange={(e) => {
+                                    const val = e.target.value;
+                                    setTokenInputs((prev) => ({ ...prev, [provider.id]: val }));
+                                    setTokenStatuses((prev) => ({ ...prev, [provider.id]: null }));
+                                  }}
+                                  className="flex-1 text-xs rounded-xl border border-zinc-700 bg-zinc-800 text-zinc-100 placeholder-zinc-500 px-3 py-2 focus:outline-none focus:ring-2 focus:ring-indigo-500/40"
+                                />
+                                <button
+                                  type="button"
+                                  disabled={!tokenInputs[provider.id] || tokenStatus === 'checking'}
+                                  onClick={() => handleCheckToken(provider.id)}
+                                  className="text-[10px] font-bold font-mono px-3.5 py-2 rounded-xl bg-indigo-600/20 border border-indigo-500/30 text-indigo-400 hover:bg-indigo-600/30 disabled:opacity-40 disabled:cursor-not-allowed transition-colors whitespace-nowrap"
+                                >
+                                  {tokenStatus === 'checking' ? 'Checking…' : 'Check'}
+                                </button>
+                              </div>
+
+                              {/* Provider-specific help hints */}
+                              {provider.id === 'cloudflare' && (
+                                <p className="text-[11px] text-zinc-400 leading-relaxed">
+                                  <span>Need a token? In </span>
+                                  <a
+                                    href="https://dash.cloudflare.com/profile/api-tokens"
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="text-indigo-400 hover:text-indigo-300 underline font-medium inline-flex items-center gap-0.5"
+                                  >
+                                    Cloudflare Dash → API Tokens <ExternalLink className="w-2.5 h-2.5 inline" />
+                                  </a>
+                                  <span>, click <strong>Create Token</strong> &amp; select <strong>Cloudflare Pages</strong> template. Your site deploys 100% to your account.</span>
+                                </p>
+                              )}
+                              {provider.id === 'github' && (
+                                <p className="text-[11px] text-zinc-400 leading-relaxed">
+                                  <span>Need a token? Generate a personal access token with <code>repo</code> scope in </span>
+                                  <a
+                                    href="https://github.com/settings/tokens/new?scopes=repo&description=CareerPilot%20Portfolio"
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="text-indigo-400 hover:text-indigo-300 underline font-medium inline-flex items-center gap-0.5"
+                                  >
+                                    GitHub Settings <ExternalLink className="w-2.5 h-2.5 inline" />
+                                  </a>.
+                                </p>
+                              )}
+                              {provider.id === 'netlify' && (
+                                <p className="text-[11px] text-zinc-400 leading-relaxed">
+                                  <span>Need a token? Generate a personal access token in </span>
+                                  <a
+                                    href="https://app.netlify.com/user/applications#personal-access-tokens"
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="text-indigo-400 hover:text-indigo-300 underline font-medium inline-flex items-center gap-0.5"
+                                  >
+                                    Netlify User Settings <ExternalLink className="w-2.5 h-2.5 inline" />
+                                  </a>.
+                                </p>
+                              )}
                             </div>
                           )}
 
-                          {/* Cloudflare: server-side token — show check button with no input */}
+                          {/* Fallback if a provider without needsToken is added */}
                           {isSelected && !provider.needsToken && (
                             <div className="px-4 pb-4 flex justify-end" onClick={(e) => e.stopPropagation()}>
                               <button
@@ -444,6 +541,47 @@ export default function DeployModal({ isOpen, onClose, portfolioTitle = "My Port
                     </div>
                   </div>
 
+                  {/* SEO Optimization Assistant */}
+<div className="bg-zinc-900/60 border border-zinc-800 rounded-2xl p-4 space-y-3">
+  <div className="flex items-center justify-between">
+    <h4 className="text-sm font-semibold text-zinc-100">
+      SEO Optimization Assistant
+    </h4>
+
+    <span className="text-xs font-bold text-indigo-400">
+      {seoScore}/100
+    </span>
+  </div>
+
+  <div className="space-y-2">
+    {seoChecks.map((check, index) => (
+      <div
+        key={index}
+        className="flex items-center justify-between text-xs"
+      >
+        <span className="text-zinc-300">{check.label}</span>
+
+        <span
+          className={
+            check.passed
+              ? "text-emerald-400"
+              : "text-amber-400"
+          }
+        >
+          {check.passed ? "✓" : "⚠"}
+        </span>
+      </div>
+    ))}
+  </div>
+
+  <div className="pt-2 border-t border-zinc-800">
+    <p className="text-[11px] text-zinc-400">
+      Improve portfolio discoverability by using descriptive titles,
+      complete content sections, and SEO-friendly metadata.
+    </p>
+  </div>
+</div>
+
                   {/* Submit Action */}
                   <button
                     onClick={handleDeploy}
@@ -456,7 +594,6 @@ export default function DeployModal({ isOpen, onClose, portfolioTitle = "My Port
                   </button>
 
                   <div className="text-[10px] text-zinc-600 text-center italic font-mono pt-1">
-                    // note: deployment takes ~3.5s to stream real-time pipeline status
                   </div>
                 </motion.div>
               )}
@@ -468,66 +605,39 @@ export default function DeployModal({ isOpen, onClose, portfolioTitle = "My Port
                   initial={{ opacity: 0, scale: 0.97 }}
                   animate={{ opacity: 1, scale: 1 }}
                   exit={{ opacity: 0, scale: 1.03 }}
-                  className="space-y-4 w-full text-center"
+                  className="space-y-5 text-left"
                 >
-                  <div className="flex items-center justify-between px-1">
-                    <div className="flex items-center gap-2">
-                      <Loader2 className="w-4 h-4 text-indigo-400 animate-spin" />
-                      <span className="text-xs font-semibold text-zinc-200">Deploying your portfolio...</span>
-                    </div>
-                    {/* Simulated builder progress percentage */}
-                    <span className="text-xs font-bold text-indigo-400 font-mono">
-                      {Math.min(100, Math.round((visibleLogs.length / BUILD_LOGS.length) * 100))}%
-                    </span>
+                  <div className="flex items-center gap-3">
+                    <Loader2 className="h-5 w-5 animate-spin text-indigo-400" aria-hidden="true" />
+                    <p className="text-sm font-semibold text-zinc-100">Publishing your portfolio</p>
                   </div>
 
-                  {/* Retro Build Terminal */}
-                  <div className="bg-zinc-950 border border-zinc-800 rounded-2xl overflow-hidden shadow-2xl flex flex-col h-56 text-left">
-                    {/* Terminal Window Chrome */}
-                    <div className="bg-zinc-900/90 px-4 py-2.5 border-b border-zinc-800 flex items-center justify-between select-none">
-                      <div className="flex items-center gap-1.5">
-                        <div className="w-2.5 h-2.5 rounded-full bg-rose-500/80" />
-                        <div className="w-2.5 h-2.5 rounded-full bg-amber-500/80" />
-                        <div className="w-2.5 h-2.5 rounded-full bg-emerald-500/80" />
-                      </div>
-                      <div className="flex items-center gap-1.5 font-mono text-[9px] text-zinc-500 tracking-wider uppercase font-bold">
-                        <Terminal className="w-3 h-3 text-zinc-500" />
-                        <span>bash - portfolio-pipeline v2.1.0</span>
-                      </div>
-                      <div className="w-10" />
-                    </div>
+                  <ol className="space-y-3">
+                    {DEPLOY_STAGES.map((stage, index) => (
+                      <li key={stage} className="flex items-center gap-3 text-xs text-zinc-300">
+                        <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-indigo-500/30 bg-indigo-500/10 text-[10px] font-bold text-indigo-300">
+                          {index + 1}
+                        </span>
+                        {stage}
+                      </li>
+                    ))}
+                  </ol>
 
-                    {/* Terminal Logs Output */}
-                    <div className="p-4 overflow-y-auto flex-1 font-mono text-[10px] leading-relaxed text-zinc-300 space-y-1.5 select-text custom-scrollbar">
-                      {visibleLogs.map((log, index) => {
-                        let colorClass = "text-zinc-400";
-                        if (log.type === "command") colorClass = "text-sky-400 font-semibold";
-                        else if (log.type === "info") colorClass = "text-amber-400/90";
-                        else if (log.type === "success") colorClass = "text-emerald-400 font-semibold";
-                        else if (log.type === "warn") colorClass = "text-rose-400/90 italic";
-
-                        return (
-                          <div key={index} className="flex items-start gap-2 break-all">
-                            <span className="text-zinc-600 select-none">[{log.timestamp}]</span>
-                            <span className={colorClass}>{log.text}</span>
-                          </div>
-                        );
-                      })}
-                      {/* Active Cursor / Caret */}
-                      {visibleLogs.length < BUILD_LOGS.length && (
-                        <div className="flex items-center gap-1">
-                          <span className="text-zinc-600 select-none">[{new Date().toTimeString().split(' ')[0]}]</span>
-                          <span className="inline-block w-1.5 h-3 bg-emerald-400 animate-pulse" />
-                        </div>
-                      )}
-                      <div ref={terminalEndRef} />
-                    </div>
+                  <div className="rounded-2xl border border-zinc-800 bg-zinc-950/50 p-4">
+                    <p className="text-xs font-medium text-zinc-300">What is happening?</p>
+                    <p className="mt-2 text-xs leading-relaxed text-zinc-500">
+                      CareerPilot generates your production files and asks the selected provider to publish
+                      them. Provider response time varies, so we show honest progress instead of fake logs.
+                    </p>
                   </div>
 
-                  {/* Micro telemetry footer */}
-                  <p className="text-[10px] text-zinc-500 italic font-mono">
-                    Please keep this window open while we stream the production build telemetry...
-                  </p>
+                  <button
+                    type="button"
+                    onClick={handleCancelDeploy}
+                    className="w-full rounded-2xl border border-zinc-700 bg-zinc-800 py-3 text-sm font-semibold text-zinc-200 transition-colors hover:bg-zinc-700"
+                  >
+                    Close while publishing
+                  </button>
                 </motion.div>
               )}
 
@@ -553,9 +663,9 @@ export default function DeployModal({ isOpen, onClose, portfolioTitle = "My Port
                   </div>
 
                   <div className="space-y-2">
-                    <h4 className="text-xl font-black text-zinc-100 tracking-tight">Woohoo! Portfolio is Live! 🎉</h4>
+                    <h4 className="text-xl font-black text-zinc-100 tracking-tight">Your portfolio is live</h4>
                     <p className="text-xs text-zinc-400 px-4 leading-relaxed font-sans">
-                      Your stunning personal portfolio has been successfully compiled and deployed to the edge. Go show off your craft!
+                      We generated a standalone portfolio and published it to your selected provider.
                     </p>
                   </div>
 
@@ -603,10 +713,10 @@ export default function DeployModal({ isOpen, onClose, portfolioTitle = "My Port
 
                   {/* Artisan Signature Badge */}
                   <div className="w-full flex items-center justify-between text-[9px] text-zinc-500 font-mono pt-4 border-t border-zinc-800 select-none">
-                    <span>STATUS: LIVE & SECURE</span>
+                    <span>STATUS: PUBLISHED</span>
                     <span className="flex items-center gap-1">
-                      <span>Engineered with ☕ by</span>
-                      <span className="font-bold text-zinc-300 underline decoration-indigo-500 decoration-2 underline-offset-2">Anurag</span>
+                      <span>Built with</span>
+                      <span className="font-bold text-zinc-300 underline decoration-indigo-500 decoration-2 underline-offset-2">CareerPilot</span>
                     </span>
                   </div>
                 </motion.div>
@@ -626,9 +736,9 @@ export default function DeployModal({ isOpen, onClose, portfolioTitle = "My Port
                   </div>
 
                   <div className="space-y-2">
-                    <h4 className="text-lg font-bold text-zinc-100 tracking-tight">Pipeline Build Failed</h4>
+                    <h4 className="text-lg font-bold text-zinc-100 tracking-tight">Deployment failed</h4>
                     <p className="text-xs text-zinc-400 px-4 leading-relaxed font-sans">
-                      {errorMessage || "An unexpected compile error occurred while bundling portfolio sources."}
+                      {errorMessage || "The provider could not complete the publish request."}
                     </p>
                   </div>
 
@@ -638,7 +748,7 @@ export default function DeployModal({ isOpen, onClose, portfolioTitle = "My Port
                       onClick={handleDeploy}
                       className="flex-1 py-3.5 bg-indigo-600 text-zinc-100 rounded-2xl font-semibold shadow-lg shadow-indigo-950/20 hover:bg-indigo-500 transition-all cursor-pointer active:scale-95"
                     >
-                      Retry Build
+                      Retry
                     </button>
 
                     <button
@@ -647,12 +757,6 @@ export default function DeployModal({ isOpen, onClose, portfolioTitle = "My Port
                     >
                       Change Provider
                     </button>
-                  </div>
-
-                  {/* Dev debugging annotation */}
-                  <div className="text-[9px] text-rose-400/80 font-mono bg-rose-950/10 border border-rose-950/30 p-2 rounded-lg w-full text-left">
-                    ERR_CODE: pipeline_rate_limit_exceeded <br/>
-                    TIP: Edge CDN gateways are busy. Trying again usually resolves the issue.
                   </div>
                 </motion.div>
               )}

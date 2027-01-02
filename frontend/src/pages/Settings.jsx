@@ -1,85 +1,57 @@
 import { useState, useEffect } from 'react'
-import { motion } from 'framer-motion'
-import { Bell, Mail, MessageSquare, FileText, Save, Cpu } from 'lucide-react'
-import { notificationApi, aiApi } from '../services/api'
-import { encryptKey, decryptKey } from '../utils/encryption'
+import { Link } from 'react-router-dom'
+import { motion, AnimatePresence } from 'framer-motion'
+import {
+  Bell,
+  Mail,
+  MessageSquare,
+  FileText,
+  Save,
+  Sparkles,
+  Github,
+  CreditCard,
+  ArrowRight,
+  CheckCircle2,
+} from 'lucide-react'
+import { notificationApi, subscriptionApi } from '../services/api'
 import Button from '../components/Button'
 import toast from 'react-hot-toast'
 import { SkeletonList } from '../components/ui/Skeleton'
+import AIProviderSetup from '../components/settings/AIProviderSetup'
+import GithubTokenCard from '../components/settings/GithubTokenCard'
+
+const tabs = [
+  { id: 'ai-providers', label: 'AI Providers', icon: Sparkles },
+  { id: 'integrations', label: 'Integrations', icon: Github },
+  { id: 'notifications', label: 'Notifications', icon: Bell },
+  { id: 'billing', label: 'Plan & Billing', icon: CreditCard },
+]
 
 export default function Settings() {
+  const [activeTab, setActiveTab] = useState('ai-providers')
   const [preferences, setPreferences] = useState({
     jobAlerts: true,
     directMessages: true,
     proposalUpdates: true,
   })
+  const [subscription, setSubscription] = useState(null)
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
 
-  // AI Settings State
-  const [aiProvider, setAiProvider] = useState('')
-  const [aiKey, setAiKey] = useState('')
-  const [aiModel, setAiModel] = useState('')
-  const [aiModelsList, setAiModelsList] = useState([])
-  const [loadingModels, setLoadingModels] = useState(false)
-  const [loadingAiSettings, setLoadingAiSettings] = useState(true)
-  const [savingAi, setSavingAi] = useState(false)
-
   useEffect(() => {
-    loadPreferences()
-    loadAiSettings()
+    loadData()
   }, [])
 
-  useEffect(() => {
-    if (aiProvider === 'openrouter') {
-      loadAiModels()
-    } else {
-      setAiModelsList([])
-    }
-  }, [aiProvider])
-
-  const loadAiSettings = async () => {
+  const loadData = async () => {
     try {
-      const aiConfigStr = localStorage.getItem('aiConfig')
-      if (aiConfigStr) {
-        const config = JSON.parse(aiConfigStr)
-        setAiProvider(config.provider || '')
-        setAiModel(config.model || '')
-        setAiKey(decryptKey(config.apiKey) || '')
-      } else {
-        const openRouterKey = localStorage.getItem('openRouterApiKey')
-        if (openRouterKey) {
-          setAiProvider('openrouter')
-          setAiKey(decryptKey(openRouterKey) || '')
-        }
-      }
-    } catch (error) {
-      console.error('Failed to parse AI config', error)
-    } finally {
-      setLoadingAiSettings(false)
-    }
-  }
-
-  const loadAiModels = async () => {
-    setLoadingModels(true)
-    try {
-      const res = await aiApi.getModels('openrouter')
-      if (res.success) {
-        setAiModelsList(res.models)
-      }
-    } catch (error) {
-      toast.error('Failed to load OpenRouter models')
-    } finally {
-      setLoadingModels(false)
-    }
-  }
-
-  const loadPreferences = async () => {
-    try {
-      const data = await notificationApi.getPreferences()
-      setPreferences(data.preferences)
-    } catch (error) {
-      toast.error('Failed to load preferences')
+      const [prefRes, subRes] = await Promise.all([
+        notificationApi.getPreferences().catch(() => null),
+        subscriptionApi.getMySubscription().catch(() => null),
+      ])
+      if (prefRes?.preferences) setPreferences(prefRes.preferences)
+      if (subRes?.plan) setSubscription(subRes)
+    } catch {
+      toast.error('Failed to load settings')
     } finally {
       setLoading(false)
     }
@@ -89,223 +61,230 @@ export default function Settings() {
     setSaving(true)
     try {
       await notificationApi.updatePreferences(preferences)
-      toast.success('Preferences saved!')
-    } catch (error) {
+      toast.success('Preferences saved')
+    } catch {
       toast.error('Failed to save preferences')
     } finally {
       setSaving(false)
     }
   }
 
-  const handleSaveAiSettings = async () => {
-    setSavingAi(true)
-    try {
-      const aiConfig = {
-        provider: aiProvider,
-        apiKey: encryptKey(aiKey),
-        model: aiModel
-      }
-      localStorage.setItem('aiConfig', JSON.stringify(aiConfig))
-
-      // Keep legacy key updated if using OpenRouter
-      if (aiProvider === 'openrouter' && aiKey) {
-        localStorage.setItem('openRouterApiKey', encryptKey(aiKey))
-      } else if (!aiKey) {
-        localStorage.removeItem('openRouterApiKey')
-      }
-
-      toast.success('AI Configuration saved locally!')
-    } catch (error) {
-      toast.error('Failed to save AI Configuration')
-    } finally {
-      setSavingAi(false)
-    }
-  }
-
-  const Toggle = ({ value, onChange }) => (
+  const Toggle = ({ value, onChange, label }) => (
     <button
+      type="button"
       role="switch"
       aria-checked={value}
+      aria-label={label}
       onClick={() => onChange(!value)}
-      className={`relative w-12 h-6 rounded-full transition-colors cursor-pointer ${value ? 'bg-indigo-500' : 'bg-neutral-700'
-        }`}
+      className={`relative h-6 w-11 rounded-full transition-colors cursor-pointer ${
+        value ? 'bg-primary' : 'bg-muted border border-border'
+      }`}
     >
-      <span className={`absolute top-1 w-4 h-4 bg-white rounded-full transition-all ${value ? 'left-7' : 'left-1'
-        }`} />
+      <span
+        className={`absolute top-0.5 h-4.5 w-4.5 rounded-full bg-background shadow transition-all ${
+          value ? 'left-6' : 'left-0.5'
+        }`}
+      />
     </button>
   )
 
-  if (loading) return (
-    <div className="min-h-screen bg-background">
-      <div className="max-w-2xl mx-auto px-4 py-8">
-        <motion.div
-          initial={{ opacity: 0, y: 10 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.4 }}
-          className="space-y-6"
-        >
-          {/* Header Skeleton */}
-          <div className="space-y-2 mb-8">
-            <div className="h-9 bg-muted rounded-lg w-1/3 animate-pulse" />
-            <div className="h-4 bg-muted rounded-lg w-2/3 animate-pulse" />
+  if (loading) {
+    return (
+      <div className="min-h-full bg-background">
+        <div className="mx-auto max-w-4xl px-4 py-8">
+          <div className="space-y-6">
+            <div className="space-y-2 mb-8">
+              <div className="h-9 w-1/3 animate-pulse rounded-lg bg-muted" />
+              <div className="h-4 w-2/3 animate-pulse rounded-lg bg-muted" />
+            </div>
+            <div className="space-y-6 rounded-xl border border-border bg-card p-6">
+              <div className="h-5 w-1/4 animate-pulse rounded-lg bg-muted" />
+              <SkeletonList count={3} />
+            </div>
           </div>
-
-          {/* Settings Skeleton */}
-          <div className="p-6 rounded-2xl bg-card border border-border space-y-6">
-            <div className="h-5 bg-muted rounded-lg w-1/4 animate-pulse" />
-            <SkeletonList count={3} />
-          </div>
-        </motion.div>
+        </div>
       </div>
-    </div>
-  )
+    )
+  }
+
+  const currentPlanName = subscription?.plan?.name || 'Free Starter (BYOK)'
 
   return (
-    <div className="min-h-screen bg-black">
-      <div className="max-w-2xl mx-auto px-4 py-8">
-        <motion.div initial={{ opacity: 0, y: -20 }} animate={{ opacity: 1, y: 0 }}>
-          <h1 className="text-3xl font-bold text-white mb-2">Settings</h1>
-          <p className="text-neutral-400 mb-8">Manage your email notification preferences</p>
+    <div className="cp-flight min-h-full bg-background text-foreground antialiased">
+      <div className="mx-auto max-w-4xl px-4 py-8 sm:px-6">
+        <header className="mb-6 border-b border-border pb-5">
+          <p className="font-mono text-[10px] uppercase tracking-[0.22em] text-primary/85">
+            Workspace settings
+          </p>
+          <h1 className="mt-2 text-3xl font-semibold tracking-[-0.03em] text-foreground">Settings</h1>
+          <p className="mt-1 text-sm text-muted-foreground">
+            Manage AI provider keys, GitHub integrations, notification channels, and your CareerPilot plan.
+          </p>
+        </header>
 
-          <div className="p-6 rounded-2xl bg-neutral-900/50 border border-neutral-800 space-y-6">
-            <h2 className="text-lg font-semibold text-white flex items-center gap-2">
-              <Bell className="w-5 h-5 text-indigo-400" />
-              Email Notifications
-            </h2>
-
-            {/* Job Alerts */}
-            <div className="flex items-center justify-between py-4 border-b border-neutral-800">
-              <div className="flex items-center gap-3">
-                <Mail className="w-5 h-5 text-indigo-400" />
-                <div>
-                  <p className="text-white font-medium">Job Alerts</p>
-                  <p className="text-neutral-400 text-sm">Get notified when new jobs match your alerts</p>
-                </div>
-              </div>
-              <Toggle
-                value={preferences.jobAlerts}
-                onChange={(val) => setPreferences({ ...preferences, jobAlerts: val })}
-              />
-            </div>
-
-            {/* Direct Messages */}
-            <div className="flex items-center justify-between py-4 border-b border-neutral-800">
-              <div className="flex items-center gap-3">
-                <MessageSquare className="w-5 h-5 text-purple-400" />
-                <div>
-                  <p className="text-white font-medium">Direct Messages</p>
-                  <p className="text-neutral-400 text-sm">Get notified when you receive a DM</p>
-                </div>
-              </div>
-              <Toggle
-                value={preferences.directMessages}
-                onChange={(val) => setPreferences({ ...preferences, directMessages: val })}
-              />
-            </div>
-
-            {/* Proposal Updates */}
-            <div className="flex items-center justify-between py-4">
-              <div className="flex items-center gap-3">
-                <FileText className="w-5 h-5 text-green-400" />
-                <div>
-                  <p className="text-white font-medium">Proposal Updates</p>
-                  <p className="text-neutral-400 text-sm">Get notified on fellowship proposal changes</p>
-                </div>
-              </div>
-              <Toggle
-                value={preferences.proposalUpdates}
-                onChange={(val) => setPreferences({ ...preferences, proposalUpdates: val })}
-              />
-            </div>
-
-            <Button
-              onClick={handleSave}
-              loading={saving}
-              variant="gradient"
-              className="w-full flex items-center justify-center gap-2"
+        {/* Tab Navigation */}
+        <div
+          role="tablist"
+          aria-label="Settings sections"
+          className="mb-7 flex flex-wrap gap-1 rounded-xl border border-border bg-muted/50 p-1 w-fit"
+        >
+          {tabs.map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              role="tab"
+              aria-selected={activeTab === tab.id}
+              onClick={() => setActiveTab(tab.id)}
+              className={`flex items-center gap-2 rounded-lg px-4 py-2 text-xs font-semibold transition-all ${
+                activeTab === tab.id
+                  ? 'border border-border bg-card text-foreground shadow-sm'
+                  : 'text-muted-foreground hover:text-foreground'
+              }`}
             >
-              <Save className="w-4 h-4" />
-              Save Preferences
-            </Button>
-          </div>
+              <tab.icon className="h-4 w-4" aria-hidden="true" />
+              {tab.label}
+            </button>
+          ))}
+        </div>
 
-          <div className="p-6 rounded-2xl bg-neutral-900/50 border border-neutral-800 space-y-6 mt-8">
-            <h2 className="text-lg font-semibold text-white flex items-center gap-2">
-              <Cpu className="w-5 h-5 text-pink-400" />
-              AI Configuration (Bring Your Own Key)
-            </h2>
-            <p className="text-neutral-400 text-sm mb-4">
-              Override the default server AI by providing your own API credentials. Your keys are stored in localstorage.
-            </p>
+        <AnimatePresence mode="wait">
+          {activeTab === 'notifications' && (
+            <motion.div
+              key="notifications"
+              initial={{ opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -8 }}
+              transition={{ duration: 0.2 }}
+            >
+              <div className="space-y-6 rounded-xl border border-border bg-card p-6">
+                <h2 className="flex items-center gap-2 text-base font-semibold text-foreground">
+                  <Bell className="h-4 w-4 text-primary" aria-hidden="true" />
+                  Email Notifications
+                </h2>
 
-            {loadingAiSettings ? (
-              <p className="text-neutral-500 text-sm">Loading settings...</p>
-            ) : (
-              <div className="space-y-4">
-                <div>
-                  <label className="block text-sm font-medium text-neutral-300 mb-1">Provider</label>
-                  <select
-                    value={aiProvider}
-                    onChange={(e) => {
-                      setAiProvider(e.target.value)
-                      if (e.target.value !== 'openrouter') {
-                        setAiModel('')
-                      }
-                    }}
-                    className="w-full bg-neutral-800 border border-neutral-700 rounded-lg px-4 py-2 text-white focus:outline-none focus:border-indigo-500"
-                  >
-                    <option value="">Server Default (Gemini)</option>
-                    <option value="gemini">Google Gemini</option>
-                    <option value="openai">OpenAI</option>
-                    <option value="openrouter">OpenRouter (100+ Models)</option>
-                    <option value="groq">Groq</option>
-                  </select>
+                <div className="flex items-center justify-between border-b border-border py-4">
+                  <div className="flex items-center gap-3">
+                    <Mail className="h-4 w-4 text-primary" aria-hidden="true" />
+                    <div>
+                      <p className="text-sm font-medium text-foreground">Job Alerts</p>
+                      <p className="text-xs text-muted-foreground">Get notified when new roles match your saved alerts</p>
+                    </div>
+                  </div>
+                  <Toggle
+                    label="Toggle Job Alerts"
+                    value={preferences.jobAlerts}
+                    onChange={(val) => setPreferences({ ...preferences, jobAlerts: val })}
+                  />
                 </div>
 
-                {aiProvider && (
-                  <div>
-                    <label className="block text-sm font-medium text-neutral-300 mb-1">API Key</label>
-                    <input
-                      type="password"
-                      value={aiKey}
-                      onChange={(e) => setAiKey(e.target.value)}
-                      placeholder={`Enter your ${aiProvider} API key`}
-                      className="w-full bg-neutral-800 border border-neutral-700 rounded-lg px-4 py-2 text-white focus:outline-none focus:border-indigo-500"
-                    />
+                <div className="flex items-center justify-between border-b border-border py-4">
+                  <div className="flex items-center gap-3">
+                    <MessageSquare className="h-4 w-4 text-secondary" aria-hidden="true" />
+                    <div>
+                      <p className="text-sm font-medium text-foreground">Direct Messages</p>
+                      <p className="text-xs text-muted-foreground">Receive alerts for community direct messages</p>
+                    </div>
                   </div>
-                )}
+                  <Toggle
+                    label="Toggle Direct Messages"
+                    value={preferences.directMessages}
+                    onChange={(val) => setPreferences({ ...preferences, directMessages: val })}
+                  />
+                </div>
 
-                {aiProvider === 'openrouter' && (
-                  <div>
-                    <label className="block text-sm font-medium text-neutral-300 mb-1">Model Selection</label>
-                    <select
-                      value={aiModel}
-                      onChange={(e) => setAiModel(e.target.value)}
-                      disabled={loadingModels}
-                      className="w-full bg-neutral-800 border border-neutral-700 rounded-lg px-4 py-2 text-white focus:outline-none focus:border-indigo-500"
-                    >
-                      <option value="">Default (gpt-4o-mini)</option>
-                      {aiModelsList.map(m => (
-                        <option key={m.id} value={m.id}>{m.name}</option>
-                      ))}
-                    </select>
-                    {loadingModels && <p className="text-xs text-neutral-500 mt-1">Loading OpenRouter models...</p>}
+                <div className="flex items-center justify-between py-4">
+                  <div className="flex items-center gap-3">
+                    <FileText className="h-4 w-4 text-accent-foreground" aria-hidden="true" />
+                    <div>
+                      <p className="text-sm font-medium text-foreground">Fellowship Updates</p>
+                      <p className="text-xs text-muted-foreground">Updates when challenge proposals change status</p>
+                    </div>
                   </div>
-                )}
+                  <Toggle
+                    label="Toggle Fellowship Updates"
+                    value={preferences.proposalUpdates}
+                    onChange={(val) => setPreferences({ ...preferences, proposalUpdates: val })}
+                  />
+                </div>
+
+                <Button
+                  onClick={handleSave}
+                  loading={saving}
+                  className="flex w-full items-center justify-center gap-2"
+                >
+                  <Save className="h-4 w-4" aria-hidden="true" />
+                  Save Preferences
+                </Button>
               </div>
-            )}
+            </motion.div>
+          )}
 
-            <Button
-              onClick={handleSaveAiSettings}
-              variant="outline"
-              loading={savingAi}
-              className="w-full flex items-center justify-center gap-2 mt-4 text-white border-neutral-700 hover:bg-neutral-800"
+          {activeTab === 'ai-providers' && (
+            <motion.div
+              key="ai-providers"
+              initial={{ opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -8 }}
+              transition={{ duration: 0.2 }}
             >
-              <Save className="w-4 h-4" />
-              Save AI Settings
-            </Button>
-          </div>
-        </motion.div>
+              <AIProviderSetup />
+            </motion.div>
+          )}
+
+          {activeTab === 'integrations' && (
+            <motion.div
+              key="integrations"
+              initial={{ opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -8 }}
+              transition={{ duration: 0.2 }}
+              className="space-y-4"
+            >
+              <div>
+                <h2 className="flex items-center gap-2 text-base font-semibold text-foreground">
+                  <Github className="h-4 w-4" aria-hidden="true" />
+                  GitHub Integration
+                </h2>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  Connect GitHub to power the GitHub Suite (Resume import, Portfolio builder, README generator, and Repo Visualizer) with higher API limits.
+                </p>
+              </div>
+              <GithubTokenCard />
+            </motion.div>
+          )}
+
+          {activeTab === 'billing' && (
+            <motion.div
+              key="billing"
+              initial={{ opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -8 }}
+              transition={{ duration: 0.2 }}
+              className="rounded-xl border border-border bg-card p-6 space-y-5"
+            >
+              <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+                <div>
+                  <p className="font-mono text-[10px] uppercase tracking-[0.16em] text-muted-foreground">
+                    Current subscription
+                  </p>
+                  <h2 className="mt-1 flex items-center gap-2 text-xl font-semibold text-foreground">
+                    <CheckCircle2 className="h-5 w-5 text-accent-foreground" aria-hidden="true" />
+                    {currentPlanName}
+                  </h2>
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    Bring your own AI keys for free, or upgrade for managed models, higher job-tracking capacity, and automated alerts.
+                  </p>
+                </div>
+                <Link
+                  to="/pricing"
+                  className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg bg-primary px-4 text-xs font-semibold text-primary-foreground transition hover:brightness-110"
+                >
+                  Compare plans <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                </Link>
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
       </div>
     </div>
   )

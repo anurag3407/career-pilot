@@ -1,16 +1,35 @@
 import crypto from 'crypto';
+import { execFile } from 'child_process';
+import { promisify } from 'util';
+import fs from 'fs/promises';
+import path from 'path';
+import os from 'os';
+
+const execFileAsync = promisify(execFile);
 
 const CF_API = 'https://api.cloudflare.com/client/v4';
 
 // Cloudflare Pages project names: lowercase, hyphens only, max 28 chars (DNS label limit).
 const MAX_PROJECT_NAME_LENGTH = 28;
 
-function getCredentials() {
-  const token = process.env.CLOUDFLARE_API_TOKEN;
-  const accountId = process.env.CLOUDFLARE_ACCOUNT_ID;
+async function getCredentials(customToken, customAccountId) {
+  let token = (typeof customToken === 'string' && customToken.trim()) ? customToken.trim() : (process.env.PORTFOLIO_CLOUDFLARE_API_TOKEN || process.env.CLOUDFLARE_API_TOKEN);
+  let accountId = (typeof customAccountId === 'string' && customAccountId.trim()) ? customAccountId.trim() : (process.env.PORTFOLIO_CLOUDFLARE_ACCOUNT_ID || process.env.CLOUDFLARE_ACCOUNT_ID);
+
+  if (token && !accountId) {
+    try {
+      const accounts = await cfRequest('GET', '/accounts', undefined, token);
+      if (Array.isArray(accounts) && accounts.length > 0) {
+        accountId = accounts[0].id;
+      }
+    } catch (e) {
+      console.warn('Could not auto-detect accountId from token:', e.message);
+    }
+  }
+
   if (!token || !accountId) {
     throw new Error(
-      'CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID must be set in environment variables.'
+      'Cloudflare API Token and Account ID are required. Please provide your personal Cloudflare API Token.'
     );
   }
   return { token, accountId };
@@ -122,9 +141,9 @@ function sanitizeHtml(html) {
  * @returns {Promise<{ valid: boolean, tokenId?: string, status?: string, reason?: string }>}
  */
 export async function validateToken(token) {
-  const resolved = token ?? process.env.CLOUDFLARE_API_TOKEN;
+  const resolved = (typeof token === 'string' && token.trim()) ? token.trim() : (process.env.PORTFOLIO_CLOUDFLARE_API_TOKEN || process.env.CLOUDFLARE_API_TOKEN);
   if (!resolved) {
-    return { valid: false, reason: 'CLOUDFLARE_API_TOKEN is not configured.' };
+    return { valid: false, reason: 'Cloudflare API Token is required.' };
   }
 
   let res;
@@ -148,88 +167,127 @@ export async function validateToken(token) {
     return { valid: false, reason: `Cloudflare API error ${res.status}.` };
   }
 
+  // Also auto-fetch account info
+  let accountName = null;
+  let accountId = null;
+  try {
+    const accounts = await cfRequest('GET', '/accounts', undefined, resolved);
+    if (Array.isArray(accounts) && accounts.length > 0) {
+      accountName = accounts[0].name;
+      accountId = accounts[0].id;
+    }
+  } catch {
+    // optional
+  }
+
   return {
     valid: true,
     tokenId: data.result?.id ?? null,
     status: data.result?.status ?? 'active',
+    accountName,
+    accountId,
   };
 }
 
 /**
- * Deploy an HTML portfolio to Cloudflare Pages via the Direct Upload API.
+ * Deploy an HTML portfolio to Cloudflare Pages via Wrangler.
  * HTML is sanitized server-side before upload.
  *
- * @param {string} portfolioId  - Stable identifier used to name/find the Pages project
- * @param {string} htmlContent  - Full HTML string for index.html
- * @param {Object} assets       - Map of relative path → string/Buffer content, e.g. { 'style.css': '...' }
+ * @param {string} portfolioId   - Stable identifier used to name/find the Pages project
+ * @param {string} htmlContent   - Full HTML string for index.html
+ * @param {Object} assets        - Map of relative path → string/Buffer content, e.g. { 'style.css': '...' }
+ * @param {string} [customToken] - Optional user-supplied Cloudflare API Token
+ * @param {string} [customAccountId] - Optional user-supplied Cloudflare Account ID
  * @returns {Promise<{ deploymentId: string, url: string, projectName: string }>}
  */
-export async function deploy(portfolioId, htmlContent, assets = {}) {
+export async function deploy(portfolioId, htmlContent, assets = {}, customToken, customAccountId) {
   assertSafeId(portfolioId, 'portfolioId');
-  const { token, accountId } = getCredentials();
+  const { token, accountId } = await getCredentials(customToken, customAccountId);
 
   const tokenCheck = await validateToken(token);
   if (!tokenCheck.valid) {
     throw new Error(`Cloudflare token validation failed: ${tokenCheck.reason}`);
   }
 
-  const projectName = toProjectName(`cp-${portfolioId}`);
-
-  // Create the Pages project if it doesn't exist yet
-  let projectExists = false;
+  const salt = crypto.randomBytes(3).toString('hex');
+  const base = toProjectName(`cp-${portfolioId}`).slice(0, 21).replace(/-+$/, '');
+  const projectName = `${base}-${salt}`;
+  
+  // 1. Create a temporary directory for the build output
+  const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), `deploy-${projectName}-`));
+  
   try {
-    await cfRequest('GET', `/accounts/${accountId}/pages/projects/${projectName}`, undefined, token);
-    projectExists = true;
-  } catch (err) {
-    if (!err.message.includes('404') && !err.message.includes('8000007')) throw err;
+    // 2. Write HTML — skip sanitization for React app bundles (they contain
+    //    trusted <script type="module"> tags that must not be stripped)
+    const htmlString = Buffer.isBuffer(htmlContent) ? htmlContent.toString('utf8') : htmlContent;
+    const isReactBundle = htmlString.includes('__PORTFOLIO_DATA__') || htmlString.includes('type="module"');
+    const finalHtml = isReactBundle ? htmlString : sanitizeHtml(htmlString);
+    
+    await fs.writeFile(path.join(tmpDir, 'index.html'), finalHtml);
+    
+    // 3. Write additional assets
+    for (const [assetPath, content] of Object.entries(assets)) {
+      const normalizedPath = assetPath.startsWith('/') ? assetPath.slice(1) : assetPath;
+      const fullPath = path.join(tmpDir, normalizedPath);
+      if (path.relative(tmpDir, fullPath).startsWith('..')) {
+        throw new Error(`Security error: Path traversal detected in asset path: ${assetPath}`);
+      }
+      await fs.mkdir(path.dirname(fullPath), { recursive: true });
+      await fs.writeFile(fullPath, content);
+    }
+    
+    // 4. Run Wrangler to deploy
+    const env = {
+      ...process.env,
+      CLOUDFLARE_API_TOKEN: token,
+      CLOUDFLARE_ACCOUNT_ID: accountId,
+      NO_D3_WARNING: 'true'
+    };
+    
+    // Use execFile with argument array to avoid shell command injection
+    const args = [
+      'wrangler',
+      'pages',
+      'deploy',
+      tmpDir,
+      '--project-name',
+      projectName,
+      '--branch',
+      'main',
+      '--commit-dirty=true',
+    ];
+    
+    const { stdout, stderr } = await execFileAsync('npx', args, { env });
+    
+    if (stderr && stderr.includes('Error:')) {
+      throw new Error(`Wrangler error: ${stderr}`);
+    }
+    
+    // Extract deployment URL from stdout
+    // Wrangler outputs something like: ✨ Deployment complete! Take a peek over at https://a3be0141.cp-soft-neumorphic.pages.dev
+    let deployUrl = `https://${projectName}.pages.dev`; // Fallback to production alias
+    const match = stdout.match(/https:\/\/[a-zA-Z0-9-]+\.[a-zA-Z0-9-]+\.pages\.dev/);
+    if (match) {
+      deployUrl = match[0];
+    }
+    
+    // Always return the main alias instead of the hash alias to prevent DNS resolution delays
+    const productionUrl = `https://${projectName}.pages.dev`;
+    
+    return {
+      deploymentId: 'wrangler-deploy', // Wrangler doesn't easily expose the raw ID in stdout
+      url: productionUrl, 
+      projectName,
+    };
+    
+  } finally {
+    // 5. Clean up temp directory
+    try {
+      await fs.rm(tmpDir, { recursive: true, force: true });
+    } catch (e) {
+      console.warn(`Failed to cleanup temp directory ${tmpDir}:`, e);
+    }
   }
-
-  if (!projectExists) {
-    await cfRequest('POST', `/accounts/${accountId}/pages/projects`, {
-      name: projectName,
-      production_branch: 'main',
-    }, token);
-  }
-
-  // Sanitize HTML before upload — credentials stay server-side
-  const sanitizedHtml = sanitizeHtml(
-    Buffer.isBuffer(htmlContent) ? htmlContent.toString('utf8') : htmlContent
-  );
-
-  // Build file map: normalised path (no leading /) → Buffer
-  const fileMap = {
-    'index.html': Buffer.from(sanitizedHtml, 'utf8'),
-  };
-  for (const [path, content] of Object.entries(assets)) {
-    const normalised = path.startsWith('/') ? path.slice(1) : path;
-    fileMap[normalised] = Buffer.isBuffer(content) ? content : Buffer.from(content, 'utf8');
-  }
-
-  // Manifest: "/path" → SHA-256 hex (Cloudflare Pages Direct Upload format)
-  const manifest = {};
-  for (const [path, buf] of Object.entries(fileMap)) {
-    manifest[`/${path}`] = sha256(buf);
-  }
-
-  // Build multipart form — manifest field + one entry per file
-  const form = new FormData();
-  form.append('manifest', JSON.stringify(manifest));
-  for (const [path, buf] of Object.entries(fileMap)) {
-    form.append(path, new Blob([buf]), path);
-  }
-
-  const deployment = await cfRequest(
-    'POST',
-    `/accounts/${accountId}/pages/projects/${projectName}/deployments`,
-    form,
-    token
-  );
-
-  return {
-    deploymentId: deployment.id,
-    url: deployment.url ?? `https://${projectName}.pages.dev`,
-    projectName,
-  };
 }
 
 /**

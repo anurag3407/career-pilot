@@ -1,41 +1,157 @@
 import { io } from 'socket.io-client';
-import { auth } from '../config/firebase';
+import { createSocketOptions } from './socketOptions.js';
 
-const SOCKET_URL = import.meta.env.VITE_API_URL || 'http://localhost:5001';
+const SOCKET_URL = (import.meta.env.VITE_SOCKET_URL || import.meta.env.VITE_API_URL || '').trim();
 
 let socket = null;
 
 export const initializeSocket = async () => {
-  if (socket?.connected) {
-    return socket;
-  }
-
-  const user = auth.currentUser;
-  if (!user) {
-    console.warn('Cannot initialize socket: No authenticated user');
+  if (!SOCKET_URL) {
     return null;
   }
 
-  const token = await user.getIdToken();
+  /**
+   * Reuse the existing instance even when it is still connecting or currently
+   * reconnecting. Checking only socket.connected would allow concurrent calls
+   * to create multiple Socket.IO clients.
+   */
+  if (socket) {
+    return socket;
+  }
 
-  socket = io(SOCKET_URL, {
-    auth: { token },
-    transports: ['websocket', 'polling'],
-    reconnection: true,
-    reconnectionAttempts: 5,
-    reconnectionDelay: 1000,
-    timeout: 10000
+  const getFreshToken = async () => {
+    try {
+      const { getD1AccessToken } = await import('../config/d1.js');
+      const token = await getD1AccessToken();
+      if (token) {
+        return token;
+      }
+    } catch {
+      // fallback
+    }
+
+    throw new Error('No authenticated user');
+  };
+
+  let hasAuth = false;
+  try {
+    const { getD1AccessToken } = await import('../config/d1.js');
+    hasAuth = Boolean(await getD1AccessToken());
+  } catch {
+    hasAuth = false;
+  }
+
+  if (!hasAuth) {
+    console.warn(
+      'Cannot initialize socket: No authenticated user'
+    );
+    return null;
+  }
+
+  /**
+   * Keep a stable instance reference for all listeners. The module-level
+   * socket variable may later be cleared by disconnectSocket().
+   */
+  const socketInstance = io(
+    SOCKET_URL,
+    createSocketOptions(getFreshToken)
+  );
+
+  /**
+   * Assign synchronously before authentication finishes. A second concurrent
+   * initializeSocket() call will now reuse this instance.
+   */
+  socket = socketInstance;
+
+  socketInstance.on('connect', () => {
+    const engine = socketInstance.io.engine;
+    const initialTransport = engine.transport.name;
+
+    if (import.meta.env.DEV) {
+      console.info(
+        `🔌 Socket connected using ${initialTransport}`
+      );
+    }
+
+    engine.once('upgrade', (transport) => {
+      if (import.meta.env.DEV) {
+        console.info(
+          `⬆️ Socket transport upgraded from ` +
+            `${initialTransport} to ${transport.name}`
+        );
+      }
+    });
   });
 
-  socket.on('connect_error', (error) => {
-    console.error('❌ Socket connection error:', error.message);
+  socketInstance.io.on(
+    'reconnect_attempt',
+    (attempt) => {
+      if (import.meta.env.DEV) {
+        console.info(
+          `🔄 Socket reconnection attempt ${attempt}`
+        );
+      }
+    }
+  );
+
+  socketInstance.io.on('reconnect', (attempt) => {
+    if (import.meta.env.DEV) {
+      console.info(
+        `✅ Socket reconnected after ${attempt} ` +
+          `attempt(s) using ` +
+          `${socketInstance.io.engine.transport.name}`
+      );
+    }
   });
 
-  socket.on('error', (error) => {
+  socketInstance.io.on(
+    'reconnect_error',
+    (error) => {
+      console.warn(
+        'Socket reconnection error:',
+        error.message
+      );
+    }
+  );
+
+  socketInstance.io.on(
+    'reconnect_failed',
+    () => {
+      console.error(
+        'Socket reconnection attempts exhausted'
+      );
+    }
+  );
+
+  socketInstance.on(
+    'connect_error',
+    (error) => {
+      const msg = error?.message || '';
+      if (
+        msg.includes('xhr poll error') ||
+        msg.includes('404') ||
+        msg.includes('websocket error') ||
+        msg.includes('ECONNREFUSED')
+      ) {
+        // Real-time Socket.IO server is not available on serverless hosts. Disconnect gracefully.
+        socketInstance.disconnect();
+        if (socket === socketInstance) {
+          socket = null;
+        }
+      } else {
+        console.warn(
+          'Socket connection note:',
+          msg
+        );
+      }
+    }
+  );
+
+  socketInstance.on('error', (error) => {
     console.error('Socket error:', error);
   });
 
-  return socket;
+  return socketInstance;
 };
 
 export const getSocket = () => socket;

@@ -1,5 +1,14 @@
 # 🐙 GitHub Intelligence Module
 
+> **Status (2026-11-28):** the analysis algorithms in this document are still
+> representative, but the transport changed. Authentication is now a **D1 JWT**
+> (`worker/src/auth.js`), the Express API listens on `:5000`, and the GitHub
+> features are spread across these prefixes:
+> `/api/auth/github/*`, `/api/analyzer`, `/api/portfolio/github`,
+> `/api/readme-generator`, `/api/project-visualizer`.
+> Examples below that reference `/api/github` or Firebase are legacy; see
+> `API_DOCS/README.md` for the authoritative route map.
+
 Developer documentation for the GitHub Intelligence subsystem, which provides deep repository analysis, health scoring, technology stack detection, and portfolio integration capabilities.
 
 ---
@@ -22,7 +31,7 @@ Developer documentation for the GitHub Intelligence subsystem, which provides de
 
 - GitHub Personal Access Token (PAT) or OAuth App registration
 - Backend running Node.js with Express
-- Firebase for user authentication
+- D1 auth via the gateway Worker (Express also accepts Supabase/Clerk legacy tokens)
 
 ### Configuration
 
@@ -32,9 +41,9 @@ Add the following variables to your `.env` file:
 
 ```bash
 # GitHub OAuth Configuration
-GITHUB_OAUTH_CLIENT_ID=your_oauth_client_id_here
-GITHUB_OAUTH_CLIENT_SECRET=your_oauth_client_secret_here
-GITHUB_OAUTH_REDIRECT_URI=http://localhost:5001/api/auth/github/callback
+GITHUB_CLIENT_ID=your_oauth_client_id_here
+GITHUB_CLIENT_SECRET=your_oauth_client_secret_here
+GITHUB_OAUTH_REDIRECT_URI=http://localhost:5000/api/auth/github/callback
 
 # GitHub API Configuration
 GITHUB_API_TOKEN=your_personal_access_token_here
@@ -59,8 +68,8 @@ GITHUB_API_RATE_WINDOW=3600000
    - Click "Register application"
 
 3. **Retrieve Credentials**
-   - Copy the **Client ID** → `GITHUB_OAUTH_CLIENT_ID`
-   - Generate a **Client Secret** → `GITHUB_OAUTH_CLIENT_SECRET`
+   - Copy the **Client ID** → `GITHUB_CLIENT_ID`
+   - Generate a **Client Secret** → `GITHUB_CLIENT_SECRET`
    - Store securely in your `.env` file
 
 ### Required Scopes
@@ -109,7 +118,7 @@ stateStore.delete(state);
 ```javascript
 export const getGitHubAuthUrl = (state) => {
   const params = new URLSearchParams({
-    client_id: process.env.GITHUB_OAUTH_CLIENT_ID,
+    client_id: process.env.GITHUB_CLIENT_ID,
     redirect_uri: process.env.GITHUB_OAUTH_REDIRECT_URI,
     scope: 'repo,user,read:user,public_repo,workflow,read:org',
     state,
@@ -129,8 +138,8 @@ export const exchangeCodeForToken = async (code) => {
       'Content-Type': 'application/json',
     },
     body: JSON.stringify({
-      client_id: process.env.GITHUB_OAUTH_CLIENT_ID,
-      client_secret: process.env.GITHUB_OAUTH_CLIENT_SECRET,
+      client_id: process.env.GITHUB_CLIENT_ID,
+      client_secret: process.env.GITHUB_CLIENT_SECRET,
       code,
       redirect_uri: process.env.GITHUB_OAUTH_REDIRECT_URI,
     }),
@@ -141,7 +150,7 @@ export const exchangeCodeForToken = async (code) => {
   }
 
   const data = await response.json();
-  
+
   if (data.error) {
     throw new Error(`OAuth error: ${data.error_description}`);
   }
@@ -171,7 +180,7 @@ export const getGitHubProfile = async (accessToken) => {
   }
 
   const profile = await response.json();
-  
+
   return {
     githubId: profile.id,
     username: profile.login,
@@ -215,12 +224,12 @@ export const encryptToken = (token) => {
     Buffer.from(ENCRYPTION_KEY, 'hex'),
     iv
   );
-  
+
   let encrypted = cipher.update(token, 'utf8', 'hex');
   encrypted += cipher.final('hex');
-  
+
   const authTag = cipher.getAuthTag();
-  
+
   return `${iv.toString('hex')}:${authTag.toString('hex')}:${encrypted}`;
 };
 
@@ -231,12 +240,12 @@ export const decryptToken = (encryptedToken) => {
     Buffer.from(ENCRYPTION_KEY, 'hex'),
     Buffer.from(iv, 'hex')
   );
-  
+
   decipher.setAuthTag(Buffer.from(authTag, 'hex'));
-  
+
   let decrypted = decipher.update(encrypted, 'hex', 'utf8');
   decrypted += decipher.final('utf8');
-  
+
   return decrypted;
 };
 ```
@@ -245,13 +254,26 @@ export const decryptToken = (encryptedToken) => {
 
 ## API Endpoints Reference
 
+> **Current route map (2026-11-28).** The design examples below use a legacy
+> `/api/github/*` shape. The shipped routes are:
+>
+> | Feature | Current route(s) | Auth |
+> |---|---|---|
+> | GitHub OAuth | `POST /api/auth/github/start`, `GET /api/auth/github/callback`, `DELETE /api/auth/github/disconnect`, `GET /api/auth/github/status` | D1 JWT (start/disconnect/status), state (callback) |
+> | Repo analyzer | `POST /api/analyzer/ingest`, `GET /api/analyzer/history`, `GET /api/analyzer/file-content`, `POST /api/analyzer/chat` | D1 JWT |
+> | Portfolio builds | `POST /api/portfolio/github/repos`, `POST /api/portfolio/github/validate-token`, `POST /api/portfolio/github/build`, `GET /api/portfolio/github/history` | D1 JWT |
+> | README generator | `GET /api/readme-generator/templates`, `POST /api/readme-generator/fetch-profile`, `POST /api/readme-generator/generate` | mixed (`fetch-profile`/`generate` require D1 JWT) |
+> | Project visualizer | `POST /api/project-visualizer/analyze`, `GET /api/project-visualizer/analysis/:sessionId`, `…/file`, `…/contributors`, `…/commits`, `POST …/chat`, `…/interview-prep`, `GET /api/project-visualizer/history` | D1 JWT |
+>
+> The gateway also exposes `/v1/db/github-builds` for stored builds.
+
 ### Base URL
 ```
-http://localhost:5001/api/github
+http://localhost:5000/api
 ```
 
 ### Authentication
-All endpoints require `Authorization: Bearer <firebase_id_token>` header unless otherwise noted.
+All endpoints require `Authorization: Bearer <d1_jwt>` header unless otherwise noted.
 
 ---
 
@@ -266,7 +288,7 @@ GET /api/auth/github
 
 **Example:**
 ```bash
-curl http://localhost:5001/api/auth/github
+curl http://localhost:5000/api/auth/github
 ```
 
 ---
@@ -286,12 +308,12 @@ GET /api/auth/github/callback?code=CODE&state=STATE
   "success": true,
   "message": "GitHub authentication successful",
   "user": {
-    "uid": "firebase_uid",
+    "uid": "d1_user_id",
     "username": "github_username",
     "avatar": "https://avatars.githubusercontent.com/u/...",
     "email": "user@example.com"
   },
-  "token": "firebase_id_token"
+  "token": "d1_jwt"
 }
 ```
 
@@ -311,7 +333,7 @@ POST /api/github/analyze/repo
 
 **Headers:**
 ```
-Authorization: Bearer <firebase_id_token>
+Authorization: Bearer <d1_jwt>
 Content-Type: application/json
 ```
 
@@ -875,9 +897,9 @@ Example:
 
 **Calculation:**
 ```javascript
-doc_score = (readmeExists * 25 + readmeLength * 15 + 
-             hasExamples * 15 + hasApiDocs * 15 + 
-             hasContribGuide * 15 + commentDensity * 10 + 
+doc_score = (readmeExists * 25 + readmeLength * 15 +
+             hasExamples * 15 + hasApiDocs * 15 +
+             hasContribGuide * 15 + commentDensity * 10 +
              hasArchDocs * 5) / 100;
 ```
 
@@ -1132,8 +1154,8 @@ const readmeEngineConfig = {
 
 **Generated HTML:**
 ```html
-<img 
-  src="https://img.shields.io/badge/Health-78%25-yellowgreen?style=flat-square" 
+<img
+  src="https://img.shields.io/badge/Health-78%25-yellowgreen?style=flat-square"
   alt="Health Score"
   title="Repository health score"
 />
@@ -1235,10 +1257,10 @@ router.post('/readme/generate', verifyToken, asyncHandler(async (req, res) => {
 
   // Fetch repository data
   const repoData = await fetchGitHubRepo(owner, repo);
-  
+
   // Generate asset
   const asset = await generateReadmeAsset(assetType, repoData, config);
-  
+
   // Return asset
   res.json({
     success: true,
@@ -1366,15 +1388,15 @@ app.use('/api/github/', limiter);
 const adaptiveRateLimiter = (req, res, next) => {
   const userId = req.user.uid;
   const endpoint = req.path;
-  
+
   // Determine user tier
   const tier = getTierForUser(userId);
   const config = rateLimitConfig[tier];
-  
+
   // Get current usage
   const key = `usage:${userId}:${endpoint}`;
   const usage = redisClient.get(key) || 0;
-  
+
   if (usage >= config.requests) {
     return res.status(429).json({
       success: false,
@@ -1384,18 +1406,18 @@ const adaptiveRateLimiter = (req, res, next) => {
       resetTime: Math.ceil(config.window / 1000)
     });
   }
-  
+
   // Increment counter
   redisClient.incr(key);
   redisClient.expire(key, config.window);
-  
+
   // Set response headers
   res.set({
     'X-RateLimit-Limit': config.requests,
     'X-RateLimit-Remaining': config.requests - usage - 1,
     'X-RateLimit-Reset': Math.floor(Date.now() / 1000) + config.window
   });
-  
+
   next();
 };
 ```
@@ -1406,11 +1428,11 @@ const adaptiveRateLimiter = (req, res, next) => {
 const quotaMiddleware = asyncHandler(async (req, res, next) => {
   const userId = req.user.uid;
   const tier = await getUserTier(userId);
-  
+
   // Check daily quota
   const dailyKey = `quota:daily:${userId}:${getDate()}`;
   const dailyUsage = await redisClient.incr(dailyKey);
-  
+
   if (dailyUsage > tier.dailyLimit) {
     return res.status(429).json({
       success: false,
@@ -1420,17 +1442,17 @@ const quotaMiddleware = asyncHandler(async (req, res, next) => {
       resetTime: getNextDayStart()
     });
   }
-  
+
   // Set expiry to end of day
   await redisClient.expireAt(dailyKey, getEndOfDayTimestamp());
-  
+
   // Add quota info to request
   req.quota = {
     tier,
     dailyUsed: dailyUsage,
     dailyRemaining: tier.dailyLimit - dailyUsage
   };
-  
+
   next();
 });
 ```
@@ -1467,10 +1489,10 @@ const operationCosts = {
 
 const costMiddleware = (req, res, next) => {
   const cost = getOperationCost(req);
-  
+
   const key = `cost:${userId}:${window}`;
   const currentCost = redisClient.incrby(key, cost);
-  
+
   if (currentCost > config.costLimit) {
     return res.status(429).json({
       success: false,
@@ -1479,7 +1501,7 @@ const costMiddleware = (req, res, next) => {
       available: config.costLimit - currentCost
     });
   }
-  
+
   next();
 };
 ```
@@ -1520,11 +1542,11 @@ const rateLimitMonitor = (req, res, next) => {
       tier: req.user.tier,
       timestamp: new Date()
     });
-    
+
     // Alert if excessive violations
     const violationKey = `violations:${userId}`;
     const violationCount = redisClient.incr(violationKey);
-    
+
     if (violationCount > 10 && isWithinOneHour(violationKey)) {
       alertAdmin(`User ${userId} has ${violationCount} rate limit violations`);
     }
@@ -1550,30 +1572,30 @@ sequenceDiagram
     Backend->>Backend: Generate state token<br/>(CSRF protection)
     Backend->>Frontend: Redirect to GitHub OAuth
     Frontend->>GitHub: Redirect with client_id & state
-    
+
     GitHub->>GitHub: User logs in & approves scopes
     GitHub->>Backend: GET /callback?code=CODE&state=STATE
-    
+
     Backend->>Backend: Validate state token
     Backend->>GitHub: POST /login/oauth/access_token<br/>(code, client_id, secret)
     GitHub->>Backend: Returns access_token
-    
+
     Backend->>GitHub: GET /user<br/>(using access_token)
     GitHub->>Backend: Returns user profile data
-    
+
     Backend->>Database: Store encrypted token<br/>& user profile
     Database->>Backend: Confirm storage
-    
-    Backend->>Backend: Create Firebase session token
+
+    Backend->>Backend: Create D1 session token
     Backend->>Frontend: Redirect with token
     Frontend->>Frontend: Save token & update UI
-    
+
     User->>User: Authenticated!
-    
+
     rect rgb(200, 220, 240)
     Note over Backend,GitHub: Subsequent API Calls
     User->>Frontend: Request GitHub data
-    Frontend->>Backend: API call with Firebase token
+    Frontend->>Backend: API call with D1 token
     Backend->>Database: Retrieve encrypted GitHub token
     Database->>Backend: Return token
     Backend->>Backend: Decrypt GitHub token
@@ -1594,7 +1616,7 @@ sequenceDiagram
 7. **Token Exchange**: Backend exchanges authorization code for access token
 8. **Profile Fetch**: Backend fetches user profile using access token
 9. **Data Storage**: Encrypted token and profile data stored in database
-10. **Session Creation**: Firebase session token created for user
+10. **Session Creation**: D1 session token created for user
 11. **Redirect**: User redirected to dashboard with authenticated session
 12. **API Calls**: Subsequent API calls use stored (decrypted) GitHub token
 
@@ -1695,6 +1717,6 @@ Frontend: "Connection error. Please check your internet and try again."
 
 ---
 
-**Last Updated**: May 20, 2026  
-**Version**: 1.0.0  
+**Last Updated**: May 20, 2026
+**Version**: 1.0.0
 **Maintainer**: Career Pilot Team

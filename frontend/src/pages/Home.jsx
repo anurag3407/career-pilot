@@ -1,56 +1,36 @@
-import Navbar from '../components/Navbar'
-import HeroSection from '../components/ui/HeroSection'
-import FeaturesSection, { AdditionalFeatures } from '../components/ui/FeaturesSection'
-import PortfolioShowcaseSection from '../components/ui/PortfolioShowcaseSection'
-import HowItWorksSection from '../components/ui/HowItWorksSection'
-import TestimonialsSection from '../components/ui/TestimonialsSection'
-import CTASection from '../components/ui/CTASection'
-import Footer from '../components/ui/Footer'
-import { StackedCircularFooter } from '../components/ui/stacked-circular-footer'
-import PolygonMorph from '../components/portfolio/templates/Geometric_Shapes/PolygonMorph';
+import Seo from '../components/Seo'
+import FlightNav from '../components/landing/flight/FlightNav'
+import Hero from '../components/landing/flight/Hero'
+import FeatureStories from '../components/landing/flight/FeatureStories'
+import { Templates, Comparison, UseCases } from '../components/landing/flight/Sections'
+import { HowItWorks, Faq, FinalCall, FlightFooter } from '../components/landing/flight/Story'
 
+// ---------------------------------------------------------------------------
+// Landing page — "Flight Deck" editorial design system (see
+// src/styles/flightdeck.css). Hero → one section per feature → templates →
+// compare → use cases → how it works → FAQ → final call → footer.
+// ---------------------------------------------------------------------------
 export default function Home() {
   return (
-    <div className="min-h-screen bg-background text-foreground selection:bg-primary selection:text-primary-foreground">
-      <Navbar />
-
-      {/* Hero Section with World Map */}
-      <HeroSection />
-      <PolygonMorph />
-
-      {/* Main Features Section - Bento Grid */}
-      <section id="features" className="relative overflow-hidden">
-        <div className="absolute inset-0 bg-gradient-to-b from-background via-muted/50 to-background" />
-        <div className="relative px-4 sm:px-6 lg:px-8">
-          <FeaturesSection />
-
-          {/* Additional Features Grid */}
-          <div className="max-w-7xl mx-auto pb-20">
-            <AdditionalFeatures />
-          </div>
-        </div>
-      </section>
-
-      {/* Portfolio Showcase Section */}
-      <PortfolioShowcaseSection />
-
-      {/* How It Works Section */}
-      <HowItWorksSection />
-
-      {/* Testimonials Section */}
-      <section className="relative overflow-hidden">
-        <div className="absolute inset-0 bg-gradient-to-b from-background via-muted/50 to-background" />
-        <div className="relative">
-          <TestimonialsSection />
-        </div>
-      </section>
-
-      {/* CTA Section */}
-      <CTASection />
-
-      {/* Footer */}
-      <Footer />
-     
+    <div className="cp-flight min-h-screen bg-background text-foreground antialiased">
+      <Seo
+        title="CareerPilot — The AI Career OS"
+        description="Resumes, mock interviews, job tracking, portfolios, GitHub intelligence and outreach — every career tool in one open-source platform."
+        keywords="career, jobs, resume builder, AI interview, developer portfolio, job tracker, open source"
+        canonical="https://careerpilot.app"
+      />
+      <FlightNav />
+      <main>
+        <Hero />
+        <FeatureStories />
+        <Templates />
+        <Comparison />
+        <UseCases />
+        <HowItWorks />
+        <Faq />
+        <FinalCall />
+      </main>
+      <FlightFooter />
     </div>
   )
 }

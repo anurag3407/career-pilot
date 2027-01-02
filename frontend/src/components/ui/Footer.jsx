@@ -1,42 +1,18 @@
-import { useState } from "react";
 import { Link } from "react-router-dom";
-import { Zap, Github, Twitter, Linkedin, Instagram } from "lucide-react";
+import { Github } from "lucide-react";
+import { FEATURES } from "../../data/featuresConfig";
 
 export default function Footer() {
-  const [email, setEmail] = useState("");
-  const [status, setStatus] = useState("idle"); // idle, loading, success, error
+  const currentYear = new Date().getFullYear();
 
-  const handleSubscribe = async (e) => {
-    e.preventDefault();
-    if (!email || !email.trim()) return;
-    setStatus("loading");
-    try {
-      // Simulate API subscription delay
-      await new Promise((resolve) => setTimeout(resolve, 800));
-      setStatus("success");
-      setEmail("");
-    } catch (err) {
-      setStatus("error");
-    }
-  };
   const footerLinks = {
-    product: [
-      { label: "Features", href: "#features" },
-      { label: "Pricing", href: "#pricing" },
-      { label: "Job Search", href: "/jobs" },
-      { label: "Resume Builder", href: "/upload" },
-    ],
+    product: FEATURES.map(f => ({ label: f.name, href: `/${f.slug}` })),
     resources: [
-      { label: "Documentation", href: "#" },
-      { label: "Help Center", href: "#" },
-      { label: "Community", href: "#" },
-      { label: "Support", href: "#" },
+      { label: "Community", href: "https://discord.gg/dpDMVywS" },
+      { label: "GitHub", href: "https://github.com/jarvis-labs/career-pilot" },
     ],
     company: [
       { label: "About", href: "/about" },
-      { label: "Blog", href: "#" },
-      { label: "Careers", href: "#" },
-      { label: "Contact", href: "#" },
     ],
     legal: [
       { label: "Privacy", href: "/privacy" },
@@ -48,7 +24,7 @@ export default function Footer() {
   return (
 
 
-    <footer className="border-t border-zinc-900 bg-zinc-950 text-zinc-300">
+    <footer className="border-t border-border bg-background text-muted-foreground transition-colors duration-300">
 
       <div className="max-w-7xl mx-auto px-6 sm:px-8 lg:px-12 py-16">
         <div className="grid grid-cols-2 md:grid-cols-5 gap-10 mb-14">
@@ -56,9 +32,9 @@ export default function Footer() {
           <div className="col-span-2 md:col-span-1 space-y-4">
             <Link to="/" className="flex items-center gap-2 mb-4">
               <div className="w-12 h-12 flex items-center justify-center">
-                <img src="/speed.png" alt="" className="w-full h-full object-contain" />
+                <img src="/logo.png" alt="" className="w-full h-full object-contain" />
               </div>
-              <span className="text-xl font-bold text-white">careerpilot</span>
+              <span className="text-xl font-bold text-foreground">careerpilot</span>
             </Link>
             <p className="text-sm text-muted-foreground mb-4">
               AI-powered job search platform for the modern professional.
@@ -67,7 +43,7 @@ export default function Footer() {
 
           {/* Product Links */}
           <div>
-            <h4 className="text-sm font-semibold text-white mb-4">Product</h4>
+            <h4 className="text-sm font-semibold text-foreground mb-4">Product</h4>
             <ul className="space-y-3">
               {footerLinks.product.map((link) => (
                 <li key={link.label}>
@@ -93,16 +69,16 @@ export default function Footer() {
 
           {/* Resources Links */}
           <div>
-            <h4 className="text-sm font-semibold text-white mb-4">Resources</h4>
+            <h4 className="text-sm font-semibold text-foreground mb-4">Resources</h4>
             <ul className="space-y-3">
               {footerLinks.resources.map((link) => (
                 <li key={link.label}>
-                  <Link
-                    to={link.href}
-                    className="text-sm text-zinc-500 hover:text-white transition-colors"
+                  <a
+                    href={link.href}
+                    className="text-sm text-muted-foreground hover:text-foreground transition-colors"
                   >
                     {link.label}
-                  </Link>
+                  </a>
                 </li>
               ))}
             </ul>
@@ -110,7 +86,7 @@ export default function Footer() {
 
           {/* Company Links */}
           <div>
-            <h4 className="text-sm font-semibold text-white mb-4">Company</h4>
+            <h4 className="text-sm font-semibold text-foreground mb-4">Company</h4>
             <ul className="space-y-3">
               {footerLinks.company.map((link) => (
                 <li key={link.label}>
@@ -127,7 +103,7 @@ export default function Footer() {
 
           {/* Legal Links */}
           <div>
-            <h4 className="text-sm font-semibold text-white mb-4">Legal</h4>
+            <h4 className="text-sm font-semibold text-foreground mb-4">Legal</h4>
             <ul className="space-y-3">
               {footerLinks.legal.map((link) => (
                 <li key={link.label}>
@@ -143,72 +119,41 @@ export default function Footer() {
           </div>
         </div>
 
-        {/* Newsletter */}
-        <div className="mt-16 border border-zinc-800/60 rounded-2xl bg-gradient-to-b from-zinc-900/40 to-zinc-950 p-8 flex flex-col md:flex-row md:items-center md:justify-between gap-6 hover:border-zinc-700/70 transition">
-
-          {/* Left text */}
+        <div className="mt-16 border border-border rounded-2xl bg-card p-8 flex flex-col md:flex-row md:items-center md:justify-between gap-6 shadow-sm transition-colors duration-300">
           <div className="md:max-w-md">
-            <h4 className="text-lg font-semibold text-white">
-              Stay updated with career tips
-            </h4>
-            <p className="text-sm text-zinc-400 mt-1">
-              Get weekly job insights, resume tips, and new features.
+            <h4 className="text-lg font-semibold text-foreground">Stay connected</h4>
+            <p className="text-sm text-muted-foreground mt-1">
+              Join the community for product updates, career tips, and launch news.
             </p>
           </div>
-
-          {/* Right input */}
-          {status === "success" ? (
-            <div className="text-sm font-semibold text-emerald-400 py-3 px-4 bg-emerald-500/10 rounded-xl border border-emerald-500/20 shadow-sm">
-              🎉 Thanks for subscribing! Check your inbox soon.
-            </div>
-          ) : (
-            <form onSubmit={handleSubscribe} className="flex w-full md:w-auto gap-3">
-              <input
-                type="email"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                required
-                placeholder="Enter your email"
-                className="w-full md:w-72 px-4 py-3 rounded-xl bg-zinc-950 border border-zinc-800 text-white placeholder:text-zinc-500 focus:outline-none focus:ring-2 focus:ring-white/20"
-              />
-
-              <button 
-                type="submit"
-                disabled={status === "loading"}
-                className="px-5 py-3 rounded-xl bg-white text-black font-medium hover:bg-zinc-200 transition shadow-sm disabled:opacity-50 disabled:cursor-not-allowed"
-              >
-                {status === "loading" ? "Subscribing..." : "Subscribe"}
-              </button>
-            </form>
-          )}
-
+          <a
+            href="https://discord.gg/dpDMVywS"
+            className="inline-flex items-center justify-center rounded-xl bg-foreground px-6 py-3 text-sm font-semibold text-background transition hover:opacity-90"
+          >
+            Join the community
+          </a>
         </div>
         {/* Bottom Bar */}
-        <div className="mt-14 pt-6 border-t border-zinc-800 flex flex-col md:flex-row items-center justify-between gap-6">
+        <div className="mt-14 pt-6 border-t border-border flex flex-col md:flex-row items-center justify-between gap-6">
 
           {/* Left */}
-          <p className="text-sm text-zinc-600">
-            © {new Date().getFullYear()} careerpilot. All rights reserved.
+          <p className="text-sm text-muted-foreground">
+            &copy; {currentYear} careerpilot. All rights reserved.
           </p>
 
-          {/* Center (socials grouped properly) */}
-          <div className="flex items-center gap-5">
-            <a href="#" className="w-9 h-9 flex items-center justify-center rounded-full border border-zinc-800 hover:border-zinc-600 hover:bg-zinc-900 transition hover:text-white transition duration-200">
-              <Github className="w-5 h-5" />
-            </a>
-            <a href="#" className="w-9 h-9 flex items-center justify-center rounded-full border border-zinc-800 hover:border-zinc-600 hover:bg-zinc-900 transition hover:text-white transition duration-200">
-              <Twitter className="w-5 h-5" />
-            </a>
-            <a href="#" className="w-9 h-9 flex items-center justify-center rounded-full border border-zinc-800 hover:border-zinc-600 hover:bg-zinc-900 transition hover:text-white transition duration-200">
-              <Linkedin className="w-5 h-5" />
-            </a>
-            <a href="#" className="w-9 h-9 flex items-center justify-center rounded-full border border-zinc-800 hover:border-zinc-600 hover:bg-zinc-900 transition hover:text-white transition duration-200">
-              <Instagram className="w-5 h-5" />
-            </a>
-          </div>
+          {/* Socials */}
+        <div className="flex items-center gap-5">
+          <a
+            href="https://github.com/jarvis-labs/career-pilot"
+            aria-label="CareerPilot on GitHub"
+            className="w-9 h-9 flex items-center justify-center rounded-full border border-border hover:border-muted-foreground hover:bg-muted transition text-muted-foreground hover:text-foreground duration-200"
+          >
+            <Github className="w-5 h-5" />
+          </a>
+        </div>
 
           {/* Right */}
-          <p className="text-xs text-zinc-600">
+          <p className="text-xs text-muted-foreground">
             Version 1.0.0
           </p>
 

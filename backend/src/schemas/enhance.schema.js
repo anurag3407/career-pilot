@@ -48,7 +48,46 @@ export const beforeAfterSchema = resumeTextJobRoleBase.extend({
 });
 
 /**
+ * POST /api/enhance/translate
+ *
+ * Translates a resume to a target language while preserving formatting
+ * and locale-aware conventions. Used by the AI Translation tool in the
+ * resume viewer.
+ */
+export const translateResumeSchema = z.object({
+  resumeText: z
+    .string({ required_error: 'resumeText is required' })
+    .min(1, 'resumeText cannot be empty')
+    .max(20_000, 'resumeText is too long (max 20,000 characters)'),
+  targetLanguage: z
+    .string({ required_error: 'targetLanguage is required' })
+    .min(2, 'targetLanguage must be at least 2 characters')
+    .max(60, 'targetLanguage must be at most 60 characters'),
+  sourceLanguage: z.string().max(60).optional().default('auto-detect'),
+});
+
+/**
+ * POST /api/enhance/tailor
+ *
+ * One-Click Resume Tailor. Takes a resume + job description and
+ * returns a JD-tailored rewrite.
+ */
+export const tailorResumeSchema = z.object({
+  resumeText: z
+    .string({ required_error: 'resumeText is required' })
+    .min(1, 'resumeText cannot be empty')
+    .max(20_000, 'resumeText is too long (max 20,000 characters)'),
+  jobDescription: z
+    .string({ required_error: 'jobDescription is required' })
+    .min(20, 'jobDescription must be at least 20 characters')
+    .max(10_000, 'jobDescription must be at most 10,000 characters'),
+  jobRole: z.string().max(120).optional().default(''),
+});
+
+/**
  * POST /api/enhance/generate-email
+ * emailType selects the composer template: first note, follow-up,
+ * thank-you, or negotiate.
  */
 export const generateEmailSchema = z.object({
   resume: z
@@ -61,6 +100,11 @@ export const generateEmailSchema = z.object({
     .enum(['Professional', 'Friendly', 'Formal', 'Casual'])
     .optional()
     .default('Professional'),
+  emailType: z
+    .enum(['application', 'follow_up', 'thank_you', 'negotiate'])
+    .optional()
+    .default('application'),
+  context: z.string().max(4000).optional(),
 });
 
 /**
@@ -81,4 +125,16 @@ export const optimizeLinkedInSchema = z.object({
     .min(1, 'profileText cannot be empty')
     .max(5000, 'profileText must not exceed 5000 characters'),
   targetRole: z.string().optional().default(''),
+});
+
+/**
+ * POST /api/enhance/skill-gap
+ */
+export const skillGapSchema = z.object({
+  resumeText: z
+    .string({ required_error: 'resumeText is required' })
+    .min(1, 'resumeText cannot be empty'),
+  jobDescription: z
+    .string({ required_error: 'jobDescription is required' })
+    .min(1, 'jobDescription cannot be empty'),
 });

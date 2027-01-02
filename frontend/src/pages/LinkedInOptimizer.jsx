@@ -1,11 +1,12 @@
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
+import { Link } from 'react-router-dom'
 import { motion, AnimatePresence } from 'framer-motion'
 import {
   Linkedin, Sparkles, Target, Copy, Check,
   ChevronDown, ChevronUp, TrendingUp, Zap,
   AlertCircle, CheckCircle2, Star
 } from 'lucide-react'
-import { enhanceApi } from '../services/api'
+import { enhanceApi, careerProfileApi } from '../services/api'
 import { toast } from 'react-hot-toast'
 
 const IMPACT_CONFIG = {
@@ -82,8 +83,27 @@ export default function LinkedInOptimizer() {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState(null)
   const [copiedIndex, setCopiedIndex] = useState(null)
+  const [copiedSkill, setCopiedSkill] = useState(null)
   const [aboutExpanded, setAboutExpanded] = useState(false)
   const [aboutCopied, setAboutCopied] = useState(false)
+  const [masterResume, setMasterResume] = useState(null)
+
+  // The career profile feeds this tool — no pasting the same material again.
+  useEffect(() => {
+    let cancelled = false
+    careerProfileApi
+      .get()
+      .then((res) => {
+        if (cancelled) return
+        const profile = res?.profile
+        if (!profile) return
+        if (profile.masterResumeText) setMasterResume(profile.masterResumeText)
+        const roles = profile.targetRoles || []
+        if (roles.length && !targetRole) setTargetRole(roles[0])
+      })
+      .catch(() => {})
+    return () => { cancelled = true }
+  }, [])
 
   const handleOptimize = async (e) => {
     e.preventDefault()
@@ -140,6 +160,32 @@ export default function LinkedInOptimizer() {
         setTimeout(() => setCopiedIndex(null), 2000)
       } catch (fallbackErr) {
         toast.error('Could not copy to clipboard. Please copy manually.')
+      }
+    }
+  }
+
+  const copyKeywordToClipboard = async (keyword) => {
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(keyword)
+        setCopiedSkill(keyword)
+        setTimeout(() => setCopiedSkill((current) => (current === keyword ? null : current)), 2000)
+      } else {
+        throw new Error('Clipboard API not supported')
+      }
+    } catch (err) {
+      console.warn('Clipboard write failed:', err)
+      try {
+        const textarea = document.createElement('textarea')
+        textarea.value = keyword
+        document.body.appendChild(textarea)
+        textarea.select()
+        document.execCommand('copy')
+        document.body.removeChild(textarea)
+        setCopiedSkill(keyword)
+        setTimeout(() => setCopiedSkill((current) => (current === keyword ? null : current)), 2000)
+      } catch (fallbackErr) {
+        toast.error('Could not copy keyword to clipboard. Please copy manually.')
       }
     }
   }
@@ -226,7 +272,22 @@ export default function LinkedInOptimizer() {
                   value={profileText}
                   onChange={(e) => setProfileText(e.target.value)}
                 />
-                <p className="text-xs text-muted-foreground mt-1 text-right">{profileText.length}/5000</p>
+                <div className="flex items-center justify-between gap-2 mt-1">
+                  {masterResume ? (
+                    <button
+                      type="button"
+                      onClick={() => setProfileText(masterResume.slice(0, 5000))}
+                      className="text-xs font-semibold text-primary hover:underline"
+                    >
+                      Use my master resume instead
+                    </button>
+                  ) : (
+                    <Link to="/career-profile" className="text-xs font-semibold text-muted-foreground hover:text-primary">
+                      Set a master resume in your career profile →
+                    </Link>
+                  )}
+                  <p className="text-xs text-muted-foreground">{profileText.length}/5000</p>
+                </div>
               </div>
               <div>
                 <label className="flex items-center gap-2 text-sm font-semibold text-foreground mb-2">
@@ -271,6 +332,31 @@ export default function LinkedInOptimizer() {
         </motion.div>
 
         {/* Results */}
+        {loading && (
+          <div className="mt-8 space-y-6">
+            <div className="flex items-center gap-3 px-5 py-4 bg-blue-500/5 border border-blue-500/20 rounded-xl animate-pulse" role="status" aria-live="polite">
+              <div className="w-5 h-5 border-2 border-blue-500 border-t-transparent rounded-full animate-spin shrink-0" />
+              <p className="text-sm text-blue-400 font-medium">Optimizing your LinkedIn profile... Please wait...</p>
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 animate-pulse">
+              <div className="bg-card/50 border border-border rounded-2xl p-6 h-48 space-y-4">
+                <div className="h-5 bg-muted rounded w-1/2" />
+                <div className="h-20 bg-muted rounded" />
+              </div>
+              <div className="bg-card/50 border border-border rounded-2xl p-6 h-48 space-y-4">
+                <div className="h-5 bg-muted rounded w-1/2" />
+                <div className="h-20 bg-muted rounded" />
+              </div>
+            </div>
+            <div className="bg-card/50 border border-border rounded-2xl p-6 h-64 space-y-4 animate-pulse">
+              <div className="h-5 bg-muted rounded w-1/3" />
+              <div className="h-4 bg-muted rounded w-full" />
+              <div className="h-4 bg-muted rounded w-5/6" />
+              <div className="h-4 bg-muted rounded w-2/3" />
+            </div>
+          </div>
+        )}
+
         <AnimatePresence>
           {results && (
             <motion.div
@@ -407,13 +493,19 @@ export default function LinkedInOptimizer() {
                           initial={{ opacity: 0, x: 10 }}
                           animate={{ opacity: 1, x: 0 }}
                           transition={{ delay: i * 0.07 }}
-                          className="flex items-start gap-3 p-3 rounded-xl bg-muted/40 border border-border"
+                          onClick={() => copyKeywordToClipboard(item.skill)}
+                          className="relative flex items-start gap-3 p-3 rounded-xl bg-muted/40 border border-border cursor-pointer transition hover:bg-muted/60 hover:border-primary/40"
                         >
                           <span className="w-2 h-2 rounded-full bg-red-400 shrink-0 mt-1.5" />
                           <div>
                             <p className="text-sm font-semibold text-foreground">{item.skill}</p>
                             <p className="text-xs text-muted-foreground mt-0.5">{item.reason}</p>
                           </div>
+                          {copiedSkill === item.skill && (
+                            <span className="pointer-events-none absolute -top-7 right-3 rounded-full bg-green-500/95 px-2 py-1 text-[10px] font-semibold text-white shadow-lg">
+                              Copied!
+                            </span>
+                          )}
                         </motion.div>
                       ))}
                     </div>
